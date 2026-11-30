@@ -1,6 +1,8 @@
 'use client'
 
 import { useState, useMemo } from "react"
+import { useRouter } from "next/navigation"
+import { PostPaymentDialog, type PostPaymentReceiptData } from "@/components/shared/PostPaymentDialog"
 import Image from "next/image"
 import { AlertCircle, Search, X } from "lucide-react"
 import { getInitials } from "@/lib/utils"
@@ -49,8 +51,12 @@ type MembersTableListProps = {
 }
 
 export default function MembersTableList({ initialMembers, activePlans }: MembersTableListProps) {
+    const router = useRouter()
     const [selectedDuration, setSelectedDuration] = useState<string>('all')
     const [searchTerm, setSearchTerm] = useState('')
+
+    const [receiptOpen, setReceiptOpen] = useState(false)
+    const [receiptData, setReceiptData] = useState<PostPaymentReceiptData | null>(null)
 
     // Pre-process members using useMemo for lightning-fast rendering
     const processedMembers = useMemo(() => {
@@ -247,6 +253,14 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
                                                         memberId={member.id}
                                                         memberName={member.full_name}
                                                         dueAmount={member.dueAmount}
+                                                        onSuccess={(receipt) => {
+                                                            if (receipt) {
+                                                                setReceiptData(receipt)
+                                                                setReceiptOpen(true)
+                                                            } else {
+                                                                alert("Due amount cleared successfully!")
+                                                            }
+                                                        }}
                                                     />
                                                 )}
                                                 <RenewMemberModal
@@ -281,6 +295,16 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
                     </Table>
                 </div>
             )}
+            <PostPaymentDialog 
+                open={receiptOpen}
+                onClose={() => {
+                    setReceiptOpen(false)
+                    router.refresh()
+                }}
+                receipt={receiptData}
+                mode="created"
+                isRegistration={false}
+            />
         </div>
     )
 }

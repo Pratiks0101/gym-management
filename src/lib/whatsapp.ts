@@ -4,6 +4,9 @@ export function formatPhoneNumber(phone: string) {
     if (cleaned.length === 10) {
         return `91${cleaned}`
     }
+    if (cleaned.length === 11 && cleaned.startsWith('0')) {
+        return `91${cleaned.slice(1)}`
+    }
     return cleaned
 }
 
@@ -52,17 +55,39 @@ export function generatePaymentReceiptLink({
     paidAmount,
     planName,
     gymName = 'Gym',
+    receiptNumber,
+    paymentMode,
+    discountAmount,
+    dueAmount,
+    validUntil,
 }: {
     phone: string
     memberName: string
     paidAmount: string | number
     planName: string
     gymName?: string
+    receiptNumber?: string
+    paymentMode?: string
+    discountAmount?: string | number
+    dueAmount?: string | number
+    validUntil?: string
 }) {
     const formattedPhone = formatPhoneNumber(phone)
-    const text = `Hi ${memberName}! 🎉\n\nWe have received your payment of *₹${paidAmount}* for *${planName}* at *${gymName}*.\n\nThank you!`
+    const lines = [
+        `Hi ${memberName}!`,
+        '',
+        `We have received your payment of *₹${paidAmount}* for *${planName}* at *${gymName}*.`,
+    ]
 
-    return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`
+    if (receiptNumber) lines.push(`Receipt Number: *${receiptNumber}*`)
+    if (paymentMode) lines.push(`Payment Mode: *${paymentMode}*`)
+    if (discountAmount && Number(discountAmount) > 0) lines.push(`Discount: *₹${discountAmount}*`)
+    if (dueAmount && Number(dueAmount) > 0) lines.push(`Due Amount: *₹${dueAmount}*`)
+    if (validUntil) lines.push(`Valid Until: *${validUntil}*`)
+
+    lines.push('', 'Thank you!')
+
+    return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(lines.join('\n'))}`
 }
 
 // 4. Generate wa.me link for Registration Receipt
@@ -72,15 +97,37 @@ export function generateRegistrationReceiptLink({
     paidAmount,
     planName,
     gymName = 'Gym',
+    receiptNumber,
+    paymentMode,
+    discountAmount,
+    dueAmount,
+    validUntil,
 }: {
     phone: string
     memberName: string
     paidAmount: string | number
     planName: string
     gymName?: string
+    receiptNumber?: string
+    paymentMode?: string
+    discountAmount?: string | number
+    dueAmount?: string | number
+    validUntil?: string
 }) {
     const formattedPhone = formatPhoneNumber(phone)
-    const text = `Hi ${memberName}! 🎉\n\nWelcome aboard! We have received your payment of *₹${paidAmount}* for *${planName}* at *${gymName}*.\n\nThank you for choosing us!`
+    const lines = [
+        `Hi ${memberName}!`,
+        '',
+        `Welcome aboard! We have received your payment of *₹${paidAmount}* for *${planName}* at *${gymName}*.`,
+    ]
 
-    return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(text)}`
+    if (receiptNumber) lines.push(`Receipt Number: *${receiptNumber}*`)
+    if (paymentMode) lines.push(`Payment Mode: *${paymentMode}*`)
+    if (discountAmount && Number(discountAmount) > 0) lines.push(`Discount: *₹${discountAmount}*`)
+    if (dueAmount && Number(dueAmount) > 0) lines.push(`Due Amount: *₹${dueAmount}*`)
+    if (validUntil) lines.push(`Valid Until: *${validUntil}*`)
+
+    lines.push('', 'Thank you!')
+
+    return `https://wa.me/${formattedPhone}?text=${encodeURIComponent(lines.join('\n'))}`
 }

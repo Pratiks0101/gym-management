@@ -18,26 +18,58 @@ type LoginActionResult = {
 
 type LoginFormProps = {
     loginAction: (formData: FormData) => Promise<void | LoginActionResult>
-    requestPasswordResetAction?: (email:string) => Promise<ResetResult>
+    requestPasswordResetAction?: (email: string) => Promise<ResetResult>
+    error?: string
 }
 
-export function LoginForm({ loginAction, requestPasswordResetAction }: LoginFormProps) {
+export function LoginForm({ loginAction, requestPasswordResetAction, error }: LoginFormProps) {
     const [isLoading, setIsLoading] = useState(false)
     const [isForgetPasswordMode, setIsForgetPasswordMode] = useState(false)
     const [resetEmail, setResetEmail] = useState('')
     const [resetMessage, setResetMessage] = useState('')
     const [resetError, setResetError] = useState('')
     const [isSendingResetEmail, setIsSendingResetEmail] = useState(false)
+    const [loginError, setLoginError] = useState(error ?? '')
+    const [previousError, setPreviousError] = useState(error)
+
+    if (error !== previousError) {
+        setPreviousError(error)
+        setIsLoading(false)
+        if (error) {
+            setLoginError(error)
+            if (typeof window !== 'undefined') {
+                const url = new URL(window.location.href)
+                if (url.searchParams.has('error') || url.searchParams.has('reset')) {
+                    url.searchParams.delete('error')
+                    url.searchParams.delete('reset')
+                    window.history.replaceState(null, '', url.pathname + url.search)
+                }
+            }
+        }
+    }
 
     const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
         e.preventDefault()
         setIsLoading(true)
+        setLoginError('')
 
         const formData = new FormData(e.currentTarget)
         try {
-            await loginAction(formData)
-        } catch (error) {
-            console.error(error)
+            const result = await loginAction(formData)
+            if (result?.error) {
+                setLoginError(result.error)
+            }
+        } catch (err) {
+            const digest =
+                typeof err === 'object' && err !== null && 'digest' in err
+                    ? String((err as { digest?: unknown }).digest ?? '')
+                    : ''
+            if (digest.startsWith('NEXT_REDIRECT') || digest.startsWith('NEXT_HTTP_ERROR_FALLBACK')) {
+                throw err
+            }
+            console.error(err)
+            setLoginError('An error occurred while logging in.')
+        } finally {
             setIsLoading(false)
         }
     }
@@ -47,7 +79,7 @@ export function LoginForm({ loginAction, requestPasswordResetAction }: LoginForm
         setResetMessage('')
         setResetError('')
 
-        if(!requestPasswordResetAction) {
+        if (!requestPasswordResetAction) {
             setResetError('Password reset action is not available.')
             setIsSendingResetEmail(false)
             return
@@ -56,19 +88,20 @@ export function LoginForm({ loginAction, requestPasswordResetAction }: LoginForm
         setIsSendingResetEmail(true)
 
         try {
-            const result =await requestPasswordResetAction?.(resetEmail)
-            if(result?.error) {
+            const result = await requestPasswordResetAction?.(resetEmail)
+            if (result?.error) {
                 setResetError(result.error)
             } else if (result?.success) {
                 setResetMessage(result.success)
             } else if (result?.message) {
                 setResetMessage(result.message)
-            } 
-        } catch (error) {
-            console.error(error)
+            }
+        } catch (err) {
+            console.error(err)
             setResetError('An error occurred while requesting password reset.')
         } finally {
             setIsSendingResetEmail(false)
+            setIsLoading(false)
         }
     }
 
@@ -77,14 +110,14 @@ export function LoginForm({ loginAction, requestPasswordResetAction }: LoginForm
             <form key="forget-password-form" onSubmit={handlePasswordReset} className="space-y-4">
                 <div className="space-y-2">
                     <Label htmlFor="resetEmail">Registered Email</Label>
-                    <Input 
+                    <Input
                         id="resetEmail"
                         name="resetEmail"
                         type="email"
                         placeholder="Enter your registered email"
                         value={resetEmail}
                         onChange={(e) => setResetEmail(e.target.value)}
-                        required 
+                        required
                     />
                 </div>
                 {resetError && (
@@ -107,33 +140,37 @@ export function LoginForm({ loginAction, requestPasswordResetAction }: LoginForm
                     ) : (
                         <span>Send Reset Email</span>
                     )}
-                    </Button>
+                </Button>
 
-                    <button
-                        type="button"
-                        onClick={() => {
-                            setIsForgetPasswordMode(false)
-                            setResetEmail('')
-                            setResetMessage('')
-                            setResetError('')
-                        }}
-                        className="w-full mt-2 text-sm text-primary underline cursor-pointer"
-                    >
-                        Back to Login
-                    </button>
+                <button
+                    type="button"
+                    onClick={() => {
+                        setIsForgetPasswordMode(false)
+                        setResetEmail('')
+                        setResetMessage('')
+                        setResetError('')
+                    }}
+                    className="w-full mt-2 text-sm text-primary underline cursor-pointer"
+                >
+                    Back to Login
+                </button>
             </form>
         )
     }
 
     return (
-        <form key="login-form" onSubmit={handleSubmit} className="space-y-4">
+        <form key="login-form" method="post" onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-2">
                 <Label htmlFor="email">Email</Label>
-                <Input 
+                <Input
                     id="email"
                     name="email"
                     type="email"
                     placeholder="xyz@email.com"
+                    onChange={() => {
+                        if (isLoading) setIsLoading(false)
+                        if (loginError) setLoginError('')
+                    }}
                     required
                 />
             </div>
@@ -153,16 +190,24 @@ export function LoginForm({ loginAction, requestPasswordResetAction }: LoginForm
                         Forgot Password?
                     </button>
                 </div>
-                <Input 
+                <Input
                     id="password"
                     name="password"
                     type="password"
+                    onChange={() => {
+                        if (isLoading) setIsLoading(false)
+                        if (loginError) setLoginError('')
+                    }}
                     required
                 />
             </div>
 
-            <Button 
-                type="submit" 
+            {loginError && (
+                <p className="text-sm text-destructive">{loginError}</p>
+            )}
+
+            <Button
+                type="submit"
                 disabled={isLoading}
                 className="w-full mt-2 cursor-pointer flex items-center justify-center gap-2"
             >

@@ -2,9 +2,12 @@
 
 import Image from 'next/image'
 import { useState, useMemo } from 'react'
+import { useRouter } from 'next/navigation'
 import { AlertTriangle, MessageCircle, Search, X } from 'lucide-react'
 import { generateMembershipRenewalReminderLink } from '@/lib/whatsapp'
 import RenewMemberModal from '../RenewMemberModal'
+import { PostPaymentDialog, type PostPaymentReceiptData } from '../shared/PostPaymentDialog'
+import { formatIsoToDDMMYYYY } from '@/lib/dates'
 
 type ExpiredMember = {
     id?: string | number
@@ -30,8 +33,11 @@ type ExpiredProps = {
 }
 
 export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', plans }: ExpiredProps) {
+    const router = useRouter()
 
     const [searchQuery, setSearchQuery] = useState('')
+    const [receiptOpen, setReceiptOpen] = useState(false)
+    const [receiptData, setReceiptData] = useState<PostPaymentReceiptData | null>(null)
 
     // Check if items are more than 5 (i.e., container will become scrollable)
     const isScrollable = expiredMembers.length > 5
@@ -100,7 +106,8 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
                                 const phone = sub.phone || sub.members?.phone || ''
                                 const photoUrl = sub.members?.photo_url
                                 const planName = sub.plan_name || sub.membership_plans?.plan_name || sub.plans?.name || 'Standard Plan'
-                                const formattedDate = new Date(sub.end_date).toLocaleDateString('en-IN')
+                                // const formattedDate = new Date(sub.end_date).toLocaleDateString('en-IN')
+                                const formattedDate = formatIsoToDDMMYYYY(sub.end_date)
 
                                 const whatsappUrl = generateMembershipRenewalReminderLink({
                                     phone: phone,
@@ -113,7 +120,9 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
                                 const memberObj = {
                                     id: String(sub.members?.id ?? sub.member_id ?? sub.id ?? ''),
                                     full_name: fullName,
-                                    phone: phone
+                                    phone: phone,
+                                    valid_till: sub.end_date,
+                                    subscriptions: sub.end_date ? [{ end_date: sub.end_date }] : []
                                 }
 
                                 return (
@@ -161,6 +170,10 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
                                                     member={memberObj} 
                                                     plans={plans} 
                                                     showText={true}
+                                                    onSuccess ={(receipt) => {
+                                                        setReceiptData(receipt)
+                                                        setReceiptOpen(true)
+                                                    }}
                                                 />
                                             </div>
                                         </div>
@@ -171,6 +184,16 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
                     </div>
                 </div>
             )}
+            <PostPaymentDialog 
+                open={receiptOpen}
+                onClose={() => {
+                    setReceiptOpen(false)
+                    router.refresh()
+                }}
+                receipt={receiptData}
+                mode='created'
+                isRegistration={false}
+            />
         </div>
     )
 }

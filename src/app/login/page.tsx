@@ -32,9 +32,11 @@ export default async function LoginPage({searchParams}:{
 
                     {/* Using Client Form with Loading State */}
                     <LoginForm 
+                        key={error ?? "default"}
                         loginAction={login}
                         requestPasswordResetAction={requestPasswordReset}
-                        />
+                        error={error}
+                    />
 
                     <div className="mt-4 text-center text-sm text-muted-foreground">
                         Don&apos;t have an account?{' '}

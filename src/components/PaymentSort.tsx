@@ -17,25 +17,16 @@ import {
     Banknote, 
     UserPlus, 
     RotateCw, 
-    CheckCircle2
+    CheckCircle2,
+    ReceiptText,
 } from "lucide-react"
+import { PostPaymentDialog, type PostPaymentReceiptData } from "@/components/shared/PostPaymentDialog"
+import type { PaymentLogItem } from "@/app/actions/payments"
 
 type TimeRange = 'today' | 'week' | 'month' | 'all'
 
-type PaymentRecord = {
-    id: string | number
-    created_at: string
-    amount_paid: number | string | null
-    payment_method?: string | null
-    payment_type?: string | null
-    members?: {
-        full_name?: string | null
-        phone?: string | null
-    } | null
-}
-
 type PaymentSortProps = {
-    initialPayments: PaymentRecord[]
+    initialPayments: PaymentLogItem[]
 }
 
 // Deterministic Date Formatter
@@ -60,6 +51,14 @@ function formatDate(dateString: string) {
 
 export default function PaymentSort({ initialPayments }: PaymentSortProps) {
     const [timeRange, setTimeRange] = useState<TimeRange>('month')
+    const [selectedReceipt, setSelectedReceipt] = useState<PostPaymentReceiptData | null>(null)
+    const [receiptOpen, setReceiptOpen] = useState(false)
+
+    const handleOpenReceipt = (receipt?: PostPaymentReceiptData | null) => {
+        if (!receipt) return
+        setSelectedReceipt(receipt)
+        setReceiptOpen(true)
+    }
 
     const filteredPayments = initialPayments.filter((p) => {
         if (timeRange === 'all') return true
@@ -260,27 +259,40 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                 ) : (
                     filteredPayments.map((p) => (
                         <div key={p.id} className="bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-                            <div className="flex justify-between items-start">
-                                <div>
-                                    <h4 className="font-bold text-slate-900 dark:text-white text-sm">
+                            <div className="flex justify-between items-start gap-2">
+                                <div className="min-w-0">
+                                    <h4 className="font-bold text-slate-900 dark:text-white text-sm truncate">
                                         {p.members?.full_name || 'N/A'}
                                     </h4>
                                     <p className="text-xs text-slate-500 dark:text-slate-400">{p.members?.phone}</p>
                                 </div>
-                                <span className="inline-flex items-center gap-0.5 font-bold text-emerald-600 dark:text-emerald-400 text-base">
+                                <span className="inline-flex items-center gap-0.5 font-bold text-emerald-600 dark:text-emerald-400 text-base shrink-0">
                                     <ArrowUpRight className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
                                     +₹{Number(p.amount_paid).toLocaleString('en-IN')}
                                 </span>
                             </div>
 
-                            <div className="flex items-center justify-between pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
-                                <div className="flex gap-1.5 items-center">
-                                    {getTypeBadge(p.payment_type)}
-                                    {getMethodBadge(p.payment_method)}
+                            <div className="pt-2.5 border-t border-slate-100 dark:border-slate-800 space-y-2">
+                                <div className="flex items-center justify-between gap-2">
+                                    <div className="flex flex-wrap gap-1.5 items-center">
+                                        {getTypeBadge(p.payment_type)}
+                                        {getMethodBadge(p.payment_method)}
+                                    </div>
+                                    {p.receipt && (
+                                        <button
+                                            type="button"
+                                            onClick={() => handleOpenReceipt(p.receipt)}
+                                            className='inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer shrink-0'
+                                        >
+                                            <ReceiptText className='w-3.5 h-3.5' />
+                                            View Receipt
+                                        </button>
+                                    )}
                                 </div>
-                                <span className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
+
+                                <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
                                     {formatDate(p.created_at)}
-                                </span>
+                                </div>
                             </div>
                         </div>
                     ))
@@ -291,19 +303,19 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
             <div className="hidden sm:block bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm max-h-155 overflow-y-auto custom-scrollbar">
                 <Table className="w-full table-fixed">
                     <TableHeader className="sticky top-0 bg-slate-100 dark:bg-slate-800 z-10">
-                        {/* <TableRow className="bg-slate-50/80 dark:bg-slate-800/60 border-b border-slate-200 dark:border-slate-800 hover:bg-slate-50/80 dark:hover:bg-slate-800/60"> */}
                         <TableRow className="border-b border-slate-200 dark:border-slate-700 hover:bg-transparent">
-                            <TableHead className="w-[28%] font-semibold text-slate-700 dark:text-slate-300">Date & Time</TableHead>
-                            <TableHead className="w-[26%] font-semibold text-slate-700 dark:text-slate-300">Member</TableHead>
-                            <TableHead className="w-[22%] font-semibold text-slate-700 dark:text-slate-300">Type</TableHead>
+                            <TableHead className="w-[24%] font-semibold text-slate-700 dark:text-slate-300">Date & Time</TableHead>
+                            <TableHead className="w-[24%] font-semibold text-slate-700 dark:text-slate-300">Member</TableHead>
+                            <TableHead className="w-[20%] font-semibold text-slate-700 dark:text-slate-300">Type</TableHead>
                             <TableHead className="w-[12%] font-semibold text-slate-700 dark:text-slate-300">Method</TableHead>
                             <TableHead className="w-[12%] text-right font-semibold text-slate-700 dark:text-slate-300">Amount</TableHead>
+                            <TableHead className="w-[8%] font-semibold text-slate-700 dark:text-slate-300">Receipt</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {filteredPayments.length === 0 ? (
                             <TableRow>
-                                <TableCell colSpan={5} className="text-center py-10 text-slate-500 dark:text-slate-400">
+                                <TableCell colSpan={6} className="text-center py-10 text-slate-500 dark:text-slate-400">
                                     No payment logs found for {rangeLabels[timeRange].toLowerCase()}.
                                 </TableCell>
                             </TableRow>
@@ -333,12 +345,35 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                                             +₹{Number(p.amount_paid).toLocaleString('en-IN')}
                                         </span>
                                     </TableCell>
+                                    <TableCell className="text-right">
+                                        {p.receipt ? (
+                                            <button
+                                                type="button"
+                                                onClick={() => handleOpenReceipt(p.receipt)}
+                                                title="View /Re-Share Receipt"
+                                                className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer" 
+                                            >
+                                                <ReceiptText className='w-3.5 h-3.5' />
+                                                View
+                                            </button>
+                                        ) : (
+                                            <span className='text-xs text-slate-400'>-</span>
+                                        )}
+                                    </TableCell>
                                 </TableRow>
                             ))
                         )}
                     </TableBody>
                 </Table>
             </div>
+
+            <PostPaymentDialog 
+                open={receiptOpen}
+                onClose={() => setReceiptOpen(false)}
+                receipt={selectedReceipt}
+                mode="reshare"
+                isRegistration={false}
+            />
         </div>
     )
 }

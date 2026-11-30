@@ -11,10 +11,11 @@ export async function login(formData: FormData) {
     const email = formData.get('email') as string
     const password = formData.get('password') as string
 
-    const { error } = await supabase.auth.signInWithPassword({
+    const { data, error } = await supabase.auth.signInWithPassword({
         email,
         password,
     })
+    console.log('LOGIN DEBUG:', {email, hasUser: Boolean(data?.user), error: error?.message ?? null})
 
     if (error) {
         return redirect(`/login?error=${encodeURIComponent(error.message)}`)

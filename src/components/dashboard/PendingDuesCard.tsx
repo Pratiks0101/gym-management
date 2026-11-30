@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { AlertCircle, MessageCircle, X, Loader2, Search } from 'lucide-react'
 import { generatePendingDueReminderLink } from '@/lib/whatsapp'
 import { clearMemberDue } from '@/app/actions/members'
+import { PostPaymentDialog, type PostPaymentReceiptData } from '@/components/shared/PostPaymentDialog'
 
 type PendingDueItem = {
     id: string // subscription_id
@@ -33,10 +34,14 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
     const [paymentMethod, setPaymentMethod] = useState<string>('UPI')
     const [isSubmitting, setIsSubmitting] = useState<boolean>(false)
 
-    // 🟢 Condition: Show search box ONLY if items exceed 5 (scrollable threshold)
+    const [receiptOpen, setReceiptOpen] = useState(false)
+    const [receiptData, setReceiptData] = useState<PostPaymentReceiptData | null>(null)
+
+
+    // Show search box ONLY if items exceed 5 (scrollable threshold)
     const isScrollable = pendingDues.length > 5
 
-    // 🟢 Filter logic with correct dependencies
+    // Filter logic with correct dependencies
     const filteredPendingDue = useMemo(() => {
         if (!searchQuery.trim()) return pendingDues
         const q = searchQuery.toLowerCase()
@@ -50,7 +55,7 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
     const handleConfirmPayment = async () => {
         if (!selectedItem) return
 
-        const memberId = selectedItem.members?.id
+        const memberId = selectedItem.members?.id || (selectedItem as { member_id?: string }).member_id
         const subscriptionId = selectedItem.id
         const amountPaid = selectedItem.due_amount
 
@@ -69,9 +74,17 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
             formData.append('payment_method', paymentMethod)
 
             const res = await clearMemberDue(formData)
+            console.log('clearMemberDue result:', res)
+            
             if (res?.success) {
-                await router.refresh()
                 setSelectedItem(null)
+                if(res?.receipt) {
+                    setReceiptData(res.receipt)
+                    setReceiptOpen(true)
+                } else {
+                    alert("Due amount cleared successfully!")
+                    router.refresh()
+                } 
             } else {
                 alert("Failed to clear due amount.")
             }
@@ -115,7 +128,7 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                     </div>
                 ) : (
                     <div className="space-y-3">
-                        {/* 🟢 Search input rendered when items > 5 */}
+                        {/* Search input rendered when items > 5 */}
                         {isScrollable && (
                             <div className="relative">
                                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -287,6 +300,16 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                     </div>
                 </div>
             )}
+            <PostPaymentDialog 
+                open={receiptOpen}
+                onClose={() => {
+                    setReceiptOpen(false)
+                    router.refresh()
+                }}
+                receipt={receiptData}
+                mode='created'
+                isRegistration={false}
+            />
         </>
     )
 }

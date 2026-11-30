@@ -1,8 +1,13 @@
 import { getPaymentLogs } from "@/app/actions/payments"
 import PaymentSort from "@/components/PaymentSort" 
+import { redirect } from "next/navigation"
 
 export default async function PaymentsPage() {
     const { data: payments = [], error } = await getPaymentLogs()
+
+    if (error === "Unauthorized") {
+        redirect("/error") 
+    }
 
     if (error) {
         console.error("Payment logs load error:", error)

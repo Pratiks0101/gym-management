@@ -10,6 +10,7 @@ import {
     QrCode, 
     Dumbbell,
     Receipt,
+    IndianRupee,
 } from "lucide-react"
 
 import {
@@ -47,9 +48,10 @@ export function AppSidebar({ gymName, userEmail, logoUrl, onPreviewImage }: AppS
     const navItems = [
         { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
         { label: "Members", href: "/dashboard/members", icon: Users },
-        { label: "Payments", href: "/dashboard/payments", icon: Receipt },
+        { label: "Payments", href: "/dashboard/payments", icon: IndianRupee },
         { label: "Plans", href: "/dashboard/plans", icon: CreditCard },
         { label: "Attendance", href: "/dashboard/attendance", icon: QrCode },
+        { label: "Receipt Settings", href: "/dashboard/receipt-settings", icon: Receipt }
     ]
 
     const initials = getInitials(gymName)
