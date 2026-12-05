@@ -80,10 +80,10 @@ export function ReceiptTemplate({
         <div
             id={id}
             style={{ WebkitPrintColorAdjust: 'exact', printColorAdjust: 'exact' }}
-            className="receipt-sheet w-full bg-white text-slate-900 border border-slate-300 shadow-sm p-4 sm:p-5 space-y-3 select-none"
+            className="receipt-sheet w-full min-w-0 overflow-hidden bg-white text-slate-900 border border-slate-300 shadow-sm p-4 sm:p-5 space-y-3 select-none"
         >
             {/* Top Header */}
-            <div className="flex items-start justify-between gap-4">
+            <div className="flex items-start justify-between gap-4 min-w-0">
                 <div className="text-left space-y-2 shrink-0">
                     <h2 className="text-base font-black tracking-tight text-slate-900 uppercase leading-none">
                         Receipt
@@ -111,20 +111,20 @@ export function ReceiptTemplate({
                     )}
                 </div>
 
-                <div className="text-right max-w-[65%] space-y-0.5">
-                    <h3 className="text-lg sm:text-lg font-extrabold text-slate-900">
+                <div className="text-right min-w-0 max-w-[65%] space-y-0.5">
+                    <h3 className="text-lg font-extrabold text-slate-900 wrap-break-word">
                         {gymName.trim() || 'Your Gym Name'}
                     </h3>
                     {address?.trim() && (
-                        <p className="text-xs text-slate-600 whitespace-pre-line leading-relaxed">
+                        <p className="text-xs text-slate-600 whitespace-pre-line leading-relaxed wrap-break-word">
                             {address.trim()}
                         </p>
                     )}
                     {phone?.trim() && (
-                        <p className="text-xs text-slate-600">{phone.trim()}</p>
+                        <p className="text-xs text-slate-600 wrap-break-word">{phone.trim()}</p>
                     )}
                     {gstNumber?.trim() && (
-                        <p className="text-xs font-mono font-semibold text-slate-800 pt-0.5">
+                        <p className="text-xs font-mono font-semibold text-slate-800 pt-0.5 break-all">
                             GSTIN: {gstNumber.trim().toUpperCase()}
                         </p>
                     )}
@@ -132,51 +132,51 @@ export function ReceiptTemplate({
             </div>
 
             {/* Metadata Grid: Left = Receipt Date & Receipt No., Right = Member Details + Subtle Payment Mode */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch">
-                <div className="sm:col-span-6 border border-slate-400 text-xs flex flex-col justify-between text-left">
-                    <div className="grid grid-cols-[104px_1fr] border-b border-slate-400 flex-1">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch min-w-0">
+                <div className="sm:col-span-6 min-w-0 border border-slate-400 text-xs flex flex-col justify-between text-left overflow-hidden">
+                    <div className="grid grid-cols-[96px_minmax(0,1fr)] border-b border-slate-400 flex-1 min-w-0">
                         <div className="bg-teal-700/20 font-bold text-slate-900 px-2.5 py-1.5 border-r border-slate-400 whitespace-nowrap flex items-center">
                             Receipt Date
                         </div>
-                        <div className="min-w-0 px-2.5 py-1.5 font-semibold text-slate-800 whitespace-nowrap flex items-center justify-end text-right">
+                        <div className="min-w-0 px-2.5 py-1.5 font-semibold text-slate-800 flex items-center justify-end text-right wrap-break-word">
                             {receiptDate || '—'}
                         </div>
                     </div>
 
-                    <div className="grid grid-cols-[104px_1fr] flex-1">
+                    <div className="grid grid-cols-[96px_minmax(0,1fr)] flex-1 min-w-0">
                         <div className="bg-teal-700/20 font-bold text-slate-900 px-2.5 py-1.5 border-r border-slate-400 whitespace-nowrap flex items-center">
                             Receipt No.
                         </div>
-                        <div className="min-w-0 px-2.5 py-1.5 font-mono font-semibold text-slate-900 whitespace-nowrap flex items-center justify-end text-right">
+                        <div className="min-w-0 px-2.5 py-1.5 font-mono font-semibold text-slate-900 flex items-center justify-end text-right break-all leading-tight">
                             {receiptNumber}
                         </div>
                     </div>
                 </div>
 
-                <div className="sm:col-span-6 border border-slate-400 text-xs flex flex-col justify-between text-left">
-                    <div>
+                <div className="sm:col-span-6 min-w-0 border border-slate-400 text-xs flex flex-col justify-between text-left overflow-hidden">
+                    <div className="min-w-0">
                         <div className="bg-teal-700/25 font-bold text-slate-900 px-3 py-1.5 border-b border-slate-400 text-left">
                             Member Details
                         </div>
-                        <div className="divide-y divide-slate-200">
-                            <div className="px-3 py-1 font-semibold text-slate-900">
+                        <div className="divide-y divide-slate-200 min-w-0">
+                            <div className="px-3 py-1 font-semibold text-slate-900 wrap-break-word">
                                 {memberName}
                             </div>
                             {memberPhone && (
-                                <div className="px-3 py-1 text-slate-700">
+                                <div className="px-3 py-1 text-slate-700 wrap-break-word">
                                     {memberPhone}
                                 </div>
                             )}
                             {memberEmail && (
-                                <div className="px-3 py-1 text-slate-700">
+                                <div className="px-3 py-1 text-slate-700 break-all">
                                     {memberEmail}
                                 </div>
                             )}
                         </div>
                     </div>
 
-                    <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-300 flex items-center justify-between gap-2 text-[11px] text-slate-600">
-                        <span>
+                    <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-300 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 min-w-0">
+                        <span className="wrap-break-word">
                             Payment Mode: <strong className="text-slate-800">{paymentMode}</strong>
                         </span>
                         {validUntil && (
@@ -216,7 +216,7 @@ export function ReceiptTemplate({
                                 <td className="py-1.5 px-2 text-center border-r border-slate-400">
                                     {item.qty}
                                 </td>
-                                <td className="py-1.5 px-3 border-r border-slate-400 font-medium text-left">
+                                <td className="py-1.5 px-3 border-r border-slate-400 font-medium text-left wrap-break-word">
                                     {item.description}
                                 </td>
                                 <td className="py-1.5 px-2.5 text-right border-r border-slate-400 bg-teal-700/10 whitespace-nowrap">
@@ -244,8 +244,8 @@ export function ReceiptTemplate({
             </div>
 
             {/* Bottom Section: Notes (Left) + Totals with Discount & Due (Right) */}
-            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start">
-                <div className="sm:col-span-6 border border-slate-400 text-xs min-h-16 flex flex-col text-left">
+            <div className="grid grid-cols-1 sm:grid-cols-12 gap-3 items-start min-w-0">
+                <div className="sm:col-span-6 min-w-0 border border-slate-400 text-xs min-h-16 flex flex-col text-left overflow-hidden">
                     <div className="bg-teal-700/25 font-bold text-slate-900 px-2.5 py-1 border-b border-slate-400">
                         Notes
                     </div>
@@ -254,7 +254,7 @@ export function ReceiptTemplate({
                     </div>
                 </div>
 
-                <div className="sm:col-span-6 border border-slate-400 text-xs">
+                <div className="sm:col-span-6 min-w-0 border border-slate-400 text-xs overflow-hidden">
                     <div className="grid grid-cols-12 border-b border-slate-400">
                         <div className="col-span-6 px-2.5 py-1 text-left font-bold text-slate-900 border-r border-slate-400 whitespace-nowrap">
                             Subtotal
@@ -299,7 +299,7 @@ export function ReceiptTemplate({
 
             {/* Footer Banner */}
             {footerBanner?.trim() && (
-                <div className="bg-teal-700/30 border border-slate-400 py-1.5 px-3 text-center text-xs sm:text-sm font-extrabold text-slate-900">
+                <div className="bg-teal-700/30 border border-slate-400 py-1.5 px-3 text-center text-xs sm:text-sm font-extrabold text-slate-900 wrap-break-word">
                     {footerBanner.trim()}
                 </div>
             )}

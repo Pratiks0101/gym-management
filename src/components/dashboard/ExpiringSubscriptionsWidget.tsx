@@ -7,7 +7,7 @@ import { Clock, MessageCircle, Search, X } from 'lucide-react'
 import { formatIsoToDDMMYYYY } from '@/lib/dates'
 import { generateMembershipRenewalReminderLink } from '@/lib/whatsapp'
 import { PostPaymentDialog, type PostPaymentReceiptData } from '../shared/PostPaymentDialog'
-import RenewMemberModal from '../RenewMemberModal' 
+import RenewMemberModal from '../RenewMemberModal'
 
 type ExpiringMember = {
     id?: string | number
@@ -82,7 +82,6 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                     </div>
                 ) : (
                     <div className="space-y-3">
-                        {/* 🟢 Search bar tabhi dikhega jab data 5 se zyada (scrollable) hoga */}
                         {isScrollable && (
                             <div className="relative">
                                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -95,6 +94,7 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                                 />
                                 {searchQuery && (
                                     <button
+                                        type="button"
                                         onClick={() => setSearchQuery('')}
                                         className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                                     >
@@ -104,7 +104,6 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                             </div>
                         )}
 
-                        {/* Scrollbar Container */}
                         <div className="max-h-87.5 overflow-y-auto pr-1 divide-y divide-slate-100 dark:divide-slate-800">
                             {filteredExpiring.length === 0 ? (
                                 <p className="text-xs text-slate-400 text-center py-4">No matching members found.</p>
@@ -115,34 +114,35 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                                     const photoUrl = sub.members?.photo_url
                                     const planName = sub.plan_name || sub.membership_plans?.plan_name || sub.plans?.name || 'Standard Plan'
                                     const formattedDate = formatIsoToDDMMYYYY(sub.end_date)
+                                    const rowKey = String(sub.member_id ?? sub.members?.id ?? sub.id)
 
                                     const whatsappUrl = generateMembershipRenewalReminderLink({
-                                        phone: phone,
+                                        phone,
                                         memberName: fullName,
-                                        planName: planName,
+                                        planName,
                                         expiryDate: formattedDate,
-                                        gymName: gymName
+                                        gymName,
                                     })
 
                                     const memberObj = {
                                         ...sub.members,
                                         id: String(sub.members?.id ?? sub.member_id ?? sub.id),
                                         full_name: fullName,
-                                        phone: phone,
+                                        phone,
                                         valid_till: sub.end_date,
-                                        subscriptions: [{ end_date: sub.end_date }]
+                                        subscriptions: [{ end_date: sub.end_date }],
                                     }
 
                                     return (
-                                        <div key={sub.id} className="py-3 flex items-center justify-between gap-2 sm:gap-3">
+                                        <div key={rowKey} className="py-3 flex items-center justify-between gap-2 sm:gap-3">
                                             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                                                 {photoUrl ? (
-                                                    <Image 
-                                                        src={photoUrl} 
-                                                        alt={fullName} 
-                                                        width={36} 
-                                                        height={36} 
-                                                        className="w-9 h-9 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0" 
+                                                    <Image
+                                                        src={photoUrl}
+                                                        alt={fullName}
+                                                        width={36}
+                                                        height={36}
+                                                        className="w-9 h-9 rounded-full object-cover border border-slate-200 dark:border-slate-700 shrink-0"
                                                     />
                                                 ) : (
                                                     <div className="w-9 h-9 rounded-full bg-slate-100 dark:bg-slate-800 font-bold text-xs flex items-center justify-center text-slate-700 dark:text-slate-300 shrink-0">
@@ -167,8 +167,7 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                                                 </div>
 
                                                 <div className="flex items-center gap-1.5 shrink-0">
-                                                    {/* WhatsApp Button */}
-                                                    <a 
+                                                    <a
                                                         href={whatsappUrl}
                                                         target="_blank"
                                                         rel="noopener noreferrer"
@@ -179,10 +178,9 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                                                         <MessageCircle className="w-3.5 h-3.5 fill-emerald-600 dark:fill-emerald-400 text-transparent" />
                                                     </a>
 
-                                                    {/* Renew Modal */}
-                                                    <RenewMemberModal 
-                                                        member={memberObj} 
-                                                        plans={plans} 
+                                                    <RenewMemberModal
+                                                        member={memberObj}
+                                                        plans={plans}
                                                         showText={true}
                                                         onSuccess={handleRenewalSuccess}
                                                     />
@@ -196,7 +194,7 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                     </div>
                 )}
             </div>
-            <PostPaymentDialog 
+            <PostPaymentDialog
                 open={receiptOpen}
                 onClose={handleReceiptClose}
                 receipt={receiptData}

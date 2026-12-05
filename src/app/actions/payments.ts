@@ -10,6 +10,10 @@ export type PaymentLogItem = {
     amount_paid: number | string | null
     payment_method?: string | null
     payment_type?: string | null
+    collected_by_staff_id?: string | null
+    staff?: {
+        full_name?: string | null
+    } | null
     members?: {
         full_name?: string | null
         phone?: string | null
@@ -46,7 +50,11 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error:
             amount_paid,
             payment_type,
             payment_method,
+            collected_by_staff_id,
             created_at,
+            staff:collected_by_staff_id (
+                full_name
+            ),
             members (
                 full_name,
                 phone,
@@ -79,6 +87,7 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error:
         return {
             data: rows.map((p) => ({
                 ...p,
+                staff: Array.isArray(p.staff) ? (p.staff[0] ?? null) : p.staff,
                 members: Array.isArray(p.members) ? (p.members[0] ?? null) : p.members,
                 receipt: null,
             })),
@@ -97,6 +106,7 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error:
 
     // Rows are ordered newest-first; assign sequential numbers in chronological order
     const enriched: PaymentLogItem[] = rows.map((p, index) => {
+        const staffObj = Array.isArray(p.staff) ? (p.staff[0] ?? null) : p.staff
         const memberObj = Array.isArray(p.members) ? (p.members[0] ?? null) : p.members
         const rawSub = p.subscriptions
         const subObj = Array.isArray(rawSub) ? (rawSub[0] ?? null) : rawSub
@@ -144,6 +154,7 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error:
 
         return {
             ...p,
+            staff: staffObj,
             members: memberObj,
             receipt,
         }

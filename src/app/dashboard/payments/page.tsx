@@ -17,6 +17,7 @@ export default async function PaymentsPage() {
 
     const normalizedPayments = payments.map((p) => ({
         ...p,
+        staff: Array.isArray(p.staff) ? (p.staff[0] ?? null) : p.staff,
         members: Array.isArray(p.members) ? (p.members[0] ?? null) : p.members,
     }))
 

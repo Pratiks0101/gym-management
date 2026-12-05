@@ -52,7 +52,13 @@ export async function createMembershipPlan(formData: FormData) {
     const price = Number(formData.get('price'))
     const duration_months = Number(formData.get('duration_months'))
 
-    if (!plan_name || isNaN(price) || price < 0 || isNaN(duration_months) || duration_months <= 0) {
+    if (
+        !plan_name ||
+        !Number.isFinite(price) ||
+        price < 0 ||
+        !Number.isInteger(duration_months) ||
+        duration_months <= 0
+    ) {
         return { success: false, error: "Please fill all required fields correctly" }
     }
 
@@ -90,7 +96,14 @@ export async function updateMembershipPlan(formData: FormData) {
     const price = Number(formData.get('price'))
     const duration_months = Number(formData.get('duration_months'))
 
-    if (!planId || !plan_name || isNaN(price) || price < 0 || isNaN(duration_months) || duration_months <= 0) {
+    if (
+        !planId ||
+        !plan_name ||
+        !Number.isFinite(price) ||
+        price < 0 ||
+        !Number.isInteger(duration_months) ||
+        duration_months <= 0
+    ) {
         return { success: false, error: "Invalid parameters" }
     }
 
@@ -123,10 +136,15 @@ export async function togglePlanStatus(planId: string, currentStatus: boolean) {
         return { success: false, error: "Unauthorized: Only gym owners can change plan status" }
     }
 
+    const cleanPlanId = String(planId || '').trim()
+    if (!cleanPlanId) {
+        return { success: false, error: "Invalid plan ID" }
+    }
+
     const { error } = await ctx.supabase
         .from('membership_plans')
         .update({ is_active: !currentStatus })
-        .eq('id', planId)
+        .eq('id', cleanPlanId)
         .eq('gym_id', ctx.gymId)
 
     if (error) {
@@ -148,10 +166,15 @@ export async function deleteMembershipPlan(planId: string) {
         return { success: false, error: "Unauthorized: Only gym owners can delete plans" }
     }
 
+    const cleanPlanId = String(planId || '').trim()
+    if (!cleanPlanId) {
+        return { success: false, error: "Invalid plan ID" }
+    }
+
     const { count, error: countError } = await ctx.supabase
         .from('subscriptions')
         .select('id', { count: 'exact', head: true })
-        .eq('plan_id', planId)
+        .eq('plan_id', cleanPlanId)
         .eq('gym_id', ctx.gymId)
 
     if (countError) {
@@ -169,7 +192,7 @@ export async function deleteMembershipPlan(planId: string) {
     const { error } = await ctx.supabase
         .from('membership_plans')
         .delete()
-        .eq('id', planId)
+        .eq('id', cleanPlanId)
         .eq('gym_id', ctx.gymId)
 
     if (error) {

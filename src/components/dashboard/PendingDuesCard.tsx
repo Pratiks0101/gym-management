@@ -10,6 +10,7 @@ import { PostPaymentDialog, type PostPaymentReceiptData } from '@/components/sha
 
 type PendingDueItem = {
     id: string // subscription_id
+    member_id?: string
     due_amount: number
     plan_name?: string
     members?: {
@@ -25,9 +26,10 @@ type PendingDueItem = {
 type Props = {
     pendingDues: PendingDueItem[]
     gymName?: string
+    isOwner?: boolean
 }
 
-export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
+export function PendingDuesCard({ pendingDues, gymName = 'Gym', isOwner = true }: Props) {
     const router = useRouter()
     const [selectedItem, setSelectedItem] = useState<PendingDueItem | null>(null)
     const [searchQuery, setSearchQuery] = useState('')
@@ -37,11 +39,8 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
     const [receiptOpen, setReceiptOpen] = useState(false)
     const [receiptData, setReceiptData] = useState<PostPaymentReceiptData | null>(null)
 
-
-    // Show search box ONLY if items exceed 5 (scrollable threshold)
     const isScrollable = pendingDues.length > 5
 
-    // Filter logic with correct dependencies
     const filteredPendingDue = useMemo(() => {
         if (!searchQuery.trim()) return pendingDues
         const q = searchQuery.toLowerCase()
@@ -55,12 +54,17 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
     const handleConfirmPayment = async () => {
         if (!selectedItem) return
 
-        const memberId = selectedItem.members?.id || (selectedItem as { member_id?: string }).member_id
+        const memberId = selectedItem.members?.id || selectedItem.member_id
         const subscriptionId = selectedItem.id
-        const amountPaid = selectedItem.due_amount
+        const amountPaid = Number(selectedItem.due_amount || 0)
 
         if (!subscriptionId || !memberId) {
             alert("Missing subscription or member ID context.")
+            return
+        }
+
+        if (amountPaid <= 0) {
+            alert("Invalid due amount.")
             return
         }
 
@@ -74,17 +78,16 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
             formData.append('payment_method', paymentMethod)
 
             const res = await clearMemberDue(formData)
-            console.log('clearMemberDue result:', res)
-            
+
             if (res?.success) {
                 setSelectedItem(null)
-                if(res?.receipt) {
+                if (res?.receipt) {
                     setReceiptData(res.receipt)
                     setReceiptOpen(true)
                 } else {
                     alert("Due amount cleared successfully!")
                     router.refresh()
-                } 
+                }
             } else {
                 alert("Failed to clear due amount.")
             }
@@ -109,10 +112,16 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                                 Pending Member Dues
                             </h2>
                             <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5 truncate">
-                                Total Unpaid Amount:{' '}
-                                <span className="font-bold text-rose-600 dark:text-rose-400">
-                                    ₹{totalDueSum}
-                                </span>
+                                {isOwner ? (
+                                    <>
+                                        Total Unpaid Amount:{' '}
+                                        <span className="font-bold text-rose-600 dark:text-rose-400">
+                                            ₹{totalDueSum.toLocaleString('en-IN')}
+                                        </span>
+                                    </>
+                                ) : (
+                                    <>Settle member dues &amp; share payment receipts</>
+                                )}
                             </p>
                         </div>
                     </div>
@@ -141,6 +150,7 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                                 />
                                 {searchQuery && (
                                     <button
+                                        type="button"
                                         onClick={() => setSearchQuery('')}
                                         className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                                     >
@@ -162,10 +172,10 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                                     const dueAmount = item.due_amount
 
                                     const whatsappUrl = generatePendingDueReminderLink({
-                                        phone: phone,
+                                        phone,
                                         memberName: fullName,
-                                        dueAmount: dueAmount,
-                                        gymName: gymName,
+                                        dueAmount,
+                                        gymName,
                                     })
 
                                     return (
@@ -190,14 +200,13 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                                                         {fullName}
                                                     </p>
                                                     <p className="text-[11px] text-rose-600 dark:text-rose-400 font-medium truncate">
-                                                        Due: ₹{dueAmount}
+                                                        Due: ₹{Number(dueAmount).toLocaleString('en-IN')}
                                                     </p>
                                                 </div>
                                             </div>
 
                                             {/* Right: Actions */}
                                             <div className="flex items-center gap-1.5 shrink-0">
-                                                {/* WhatsApp Remind Button */}
                                                 <a
                                                     href={whatsappUrl}
                                                     target="_blank"
@@ -209,8 +218,8 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                                                     <span className="hidden sm:inline">Remind</span>
                                                 </a>
 
-                                                {/* Pay Due Button */}
                                                 <button
+                                                    type="button"
                                                     onClick={() => setSelectedItem(item)}
                                                     className="bg-amber-50 hover:bg-amber-100 text-amber-700 border border-amber-500/80 dark:bg-amber-950/40 dark:hover:bg-amber-900/60 dark:text-amber-400 dark:border-amber-600 text-xs font-semibold px-2.5 py-1.5 sm:px-3 rounded-lg transition shrink-0 whitespace-nowrap cursor-pointer"
                                                 >
@@ -238,7 +247,7 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                                 <p className="text-sm text-slate-600 dark:text-slate-400 mt-2 leading-relaxed">
                                     Are you receiving the pending due payment of{' '}
                                     <span className="font-bold text-slate-900 dark:text-white">
-                                        ₹{selectedItem.due_amount}
+                                        ₹{Number(selectedItem.due_amount).toLocaleString('en-IN')}
                                     </span>{' '}
                                     from{' '}
                                     <span className="font-bold text-slate-900 dark:text-white">
@@ -248,6 +257,7 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                                 </p>
                             </div>
                             <button
+                                type="button"
                                 onClick={() => !isSubmitting && setSelectedItem(null)}
                                 disabled={isSubmitting}
                                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 p-1 transition cursor-pointer"
@@ -276,6 +286,7 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
 
                         <div className="p-4 bg-slate-50 dark:bg-slate-800/50 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end gap-3">
                             <button
+                                type="button"
                                 onClick={() => setSelectedItem(null)}
                                 disabled={isSubmitting}
                                 className="w-1/2 sm:w-auto px-5 py-2.5 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-sm font-medium hover:bg-slate-100 dark:hover:bg-slate-800 transition disabled:opacity-50 cursor-pointer"
@@ -283,6 +294,7 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                                 Cancel
                             </button>
                             <button
+                                type="button"
                                 onClick={handleConfirmPayment}
                                 disabled={isSubmitting}
                                 className="w-1/2 sm:w-auto bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold px-5 py-2.5 rounded-lg shadow-xs flex items-center justify-center gap-2 transition disabled:opacity-50 cursor-pointer"
@@ -293,14 +305,15 @@ export function PendingDuesCard({ pendingDues, gymName = 'Gym' }: Props) {
                                         <span>Processing...</span>
                                     </>
                                 ) : (
-                                    <span>Confirm ₹{selectedItem.due_amount} Received</span>
+                                    <span>Confirm ₹{Number(selectedItem.due_amount).toLocaleString('en-IN')} Received</span>
                                 )}
                             </button>
                         </div>
                     </div>
                 </div>
             )}
-            <PostPaymentDialog 
+
+            <PostPaymentDialog
                 open={receiptOpen}
                 onClose={() => {
                     setReceiptOpen(false)

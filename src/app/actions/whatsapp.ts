@@ -152,10 +152,10 @@ export async function getExpiredSubscriptions(gymId?: string): Promise<ExpiringM
     return Array.from(memberLatestMap.values()).filter((sub) => sub.end_date < today)
 }
 
-// Fetch members with pending due amount > 0 (Owner-only + verified gym)
+// Fetch members with pending due amount > 0 for the verified gym (Owner & active Trainer)
 export async function getPendingDues(gymId?: string): Promise<PendingDueMember[]> {
     const ctx = await resolveWhatsappContext(gymId)
-    if (!ctx || !ctx.isOwner) return []
+    if (!ctx) return []
 
     const { supabase, gymId: verifiedGymId } = ctx
 

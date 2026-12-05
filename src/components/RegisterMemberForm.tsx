@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef } from "react"
+import React, { useState, useRef } from "react"
 import PhotoUpload from "./PhotoUpload"
 import { addMember, type DuplicateMemberMatch } from "@/app/actions/members"
 import { PostPaymentDialog, type PostPaymentReceiptData } from "@/components/shared/PostPaymentDialog"
@@ -34,20 +34,26 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
         matches: DuplicateMemberMatch[]
     } | null>(null)
 
-    // Ref for auto-focusing the first field
     const nameInputRef = useRef<HTMLInputElement>(null)
     const formRef = useRef<HTMLFormElement>(null)
 
     const foundPlan = plans.find((p) => String(p.id) === selectedPlanId)
-    const planPrice = Number(foundPlan?.price || 0)
-    const numDiscount = Number(discount || 0)
+    const planPrice = Math.max(0, Number(foundPlan?.price || 0))
+    const numDiscount = Math.min(planPrice, Math.max(0, Number(discount || 0)))
     const finalTotal = Math.max(0, planPrice - numDiscount)
     const amountPaid = foundPlan ? (amountPaidOverride ?? finalTotal) : ""
-    const numPaid = amountPaid === "" ? 0 : Number(amountPaid)
+    const numPaid = amountPaid === "" ? 0 : Math.max(0, Number(amountPaid))
     const calculatedDue = Math.max(0, finalTotal - numPaid)
 
     const handleDiscountChange = (valStr: string) => {
-        setDiscount(valStr === '' ? '' : Number(valStr))
+        if (valStr === '') {
+            setDiscount('')
+            setAmountPaidOverride(null)
+            return
+        }
+        const parsed = Math.max(0, Number(valStr))
+        const clamped = Number.isFinite(parsed) ? Math.min(planPrice, parsed) : 0
+        setDiscount(clamped)
         setAmountPaidOverride(null)
     }
 
@@ -75,7 +81,7 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
 
         setLoading(true)
         setDuplicateWarning(null)
-        
+
         const formData = new FormData(form)
 
         if (selectedFile) {
@@ -123,10 +129,10 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
     return (
         <>
             <form ref={formRef} onSubmit={handleSubmit} className="space-y-4">
-                <PhotoUpload 
+                <PhotoUpload
                     key={uploadKey}
                     disabled={loading}
-                    onImageSelected={(file) => setSelectedFile(file)} 
+                    onImageSelected={(file) => setSelectedFile(file)}
                 />
 
                 {/* Full Name */}
@@ -134,12 +140,12 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
                     <label htmlFor="full_name" className="block text-xs sm:text-sm font-medium mb-1 text-slate-700 dark:text-slate-300">
                         Full Name *
                     </label>
-                    <input 
-                        type="text" 
+                    <input
+                        type="text"
                         id="full_name"
                         name="full_name"
-                        ref={nameInputRef} 
-                        disabled={loading} 
+                        ref={nameInputRef}
+                        disabled={loading}
                         placeholder="Enter Full Name"
                         required
                         onChange={() => {
@@ -154,11 +160,11 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
                     <label htmlFor="phone" className="block text-xs sm:text-sm font-medium mb-1 text-slate-700 dark:text-slate-300">
                         Phone Number *
                     </label>
-                    <input 
-                        type="tel" 
-                        id="phone" 
-                        name="phone" 
-                        disabled={loading} // 🟢 Disabled during loading
+                    <input
+                        type="tel"
+                        id="phone"
+                        name="phone"
+                        disabled={loading}
                         placeholder="Enter Phone Number"
                         required
                         onChange={() => {
@@ -174,7 +180,7 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
                         <label htmlFor="email" className="block text-xs sm:text-sm font-medium mb-1 text-slate-700 dark:text-slate-300">
                             Email (Optional)
                         </label>
-                        <input 
+                        <input
                             type="email"
                             id="email"
                             name="email"
@@ -188,8 +194,8 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
                         <label htmlFor="gender" className="block text-xs sm:text-sm font-medium mb-1 text-slate-700 dark:text-slate-300">
                             Gender
                         </label>
-                        <select 
-                            name="gender" 
+                        <select
+                            name="gender"
                             id="gender"
                             disabled={loading}
                             className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 transition disabled:bg-slate-100 dark:disabled:bg-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
@@ -200,18 +206,18 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
                         </select>
                     </div>
                 </div>
-                
+
                 {/* Plan Selection */}
                 <div>
-                    <label 
-                        htmlFor="plan_id" 
+                    <label
+                        htmlFor="plan_id"
                         className="block text-xs sm:text-sm font-medium mb-1 text-slate-700 dark:text-slate-300"
                     >
                         Select Plan *
                     </label>
-                    <select 
-                        name="plan_id" 
-                        id="plan_id" 
+                    <select
+                        name="plan_id"
+                        id="plan_id"
                         value={selectedPlanId}
                         disabled={loading}
                         onChange={(e) => {
@@ -233,14 +239,14 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
 
                 {/* Joining Date */}
                 <div>
-                    <label 
-                        htmlFor="start_date" 
+                    <label
+                        htmlFor="start_date"
                         className="block text-xs sm:text-sm font-medium mb-1 text-slate-700 dark:text-slate-300"
                     >
                         Joining Date
                     </label>
-                    <input 
-                        type="date" 
+                    <input
+                        type="date"
                         id="start_date"
                         name="start_date"
                         disabled={loading}
@@ -258,36 +264,35 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
 
                         <div className="grid grid-cols-2 gap-3">
                             <div>
-                                <label 
+                                <label
                                     htmlFor="discount"
                                     className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
                                 >
                                     Discount (₹)
                                 </label>
-                                <input 
-                                    type="number" 
+                                <input
+                                    type="number"
                                     name="discount"
                                     id="discount"
                                     min="0"
+                                    max={planPrice}
                                     disabled={loading}
                                     placeholder="0"
                                     value={discount}
-                                    onChange={(e) => {
-                                        handleDiscountChange(e.target.value)
-                                    }}
+                                    onChange={(e) => handleDiscountChange(e.target.value)}
                                     className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 transition disabled:bg-slate-100 dark:disabled:bg-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
                                 />
                             </div>
 
                             <div>
-                                <label 
+                                <label
                                     htmlFor="amount_paid"
                                     className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1 shrink-0"
                                 >
                                     Amount Paid (₹) *
                                 </label>
-                                <input 
-                                    type="number" 
+                                <input
+                                    type="number"
                                     name="amount_paid"
                                     id="amount_paid"
                                     min="0"
@@ -296,7 +301,12 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
                                     value={amountPaid}
                                     onChange={(e) => {
                                         const val = e.target.value
-                                        setAmountPaidOverride(val === "" ? "" : Number(val))
+                                        if (val === "") {
+                                            setAmountPaidOverride("")
+                                        } else {
+                                            const parsed = Math.max(0, Number(val))
+                                            setAmountPaidOverride(Number.isFinite(parsed) ? parsed : 0)
+                                        }
                                     }}
                                     className="w-full bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-lg p-2.5 text-sm text-slate-900 dark:text-white focus:outline-none focus:ring-2 focus:ring-emerald-500 transition disabled:bg-slate-100 dark:disabled:bg-slate-900 disabled:opacity-60 disabled:cursor-not-allowed"
                                 />
@@ -305,14 +315,14 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
 
                         <div className="grid grid-cols-2 gap-3 pt-1">
                             <div>
-                                <label 
+                                <label
                                     htmlFor="payment_method"
                                     className="block text-xs font-medium text-slate-600 dark:text-slate-300 mb-1"
                                 >
                                     Payment Method
                                 </label>
-                                <select 
-                                    name="payment_method" 
+                                <select
+                                    name="payment_method"
                                     id="payment_method"
                                     disabled={loading}
                                     defaultValue="upi"
@@ -339,7 +349,7 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
                     </div>
                 )}
 
-                {/* {Duplicate warning box} */}
+                {/* Duplicate warning box */}
                 {duplicateWarning && (
                     <div
                         role="alert"
@@ -411,25 +421,23 @@ export default function RegisterMemberForm({ plans }: RegisterMemberFormProp) {
                 )}
 
                 {/* Submit Button */}
-                <button 
+                <button
                     type="submit"
                     disabled={loading}
                     className="w-full flex items-center justify-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 rounded-lg text-sm transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
                 >
-                    {loading 
-                        ? (
-                            <> 
-                                <Loader2 className="w-4 h-4 animate-spin" />
-                                <span>Registering...</span> 
-                            </>
-                            )
-                        :(
-                            <span>Register Member</span>
-                        )}
+                    {loading ? (
+                        <>
+                            <Loader2 className="w-4 h-4 animate-spin" />
+                            <span>Registering...</span>
+                        </>
+                    ) : (
+                        <span>Register Member</span>
+                    )}
                 </button>
             </form>
 
-            <PostPaymentDialog 
+            <PostPaymentDialog
                 open={receiptOpen}
                 onClose={handleCloseReceipt}
                 receipt={receiptData}

@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from "@/lib/supabase/server"
+import { createAdminClient } from "@/lib/supabase/admin"
 import { getAuthGymContext } from "@/lib/supabase/auth-context"
 import { revalidatePath } from "next/cache"
 import type { PostPaymentReceiptData } from "@/components/shared/PostPaymentDialog"
@@ -48,8 +49,54 @@ function normalizePhoneForMatch(phone: string): string {
     return digitsOnly.length > 10 ? digitsOnly.slice(-10) : digitsOnly
 }
 
-function formatReceiptNumber(prefix: string, seqNumber: number, todayIso: string) {
-    const cleanPrefix = (prefix || 'RCP-').trim().toUpperCase()
+async function getNextReceiptSequence(
+    gymId: string,
+    todayIso: string
+): Promise<number> {
+    const adminSupabase = createAdminClient()
+    const [yyyy, mm] = todayIso.split('-')
+    const monthStart = `${yyyy}-${mm}-01`
+    const nextMonthDate = new Date(Number(yyyy), Number(mm), 1)
+    const nextMonthStart = `${nextMonthDate.getFullYear()}-${String(nextMonthDate.getMonth() + 1).padStart(2, '0')}-01`
+
+    const { count, error } = await adminSupabase
+        .from('payments')
+        .select('id', { count: 'exact', head: true })
+        .eq('gym_id', gymId)
+        .gte('created_at', `${monthStart}T00:00:00.000Z`)
+        .lt('created_at', `${nextMonthStart}T00:00:00.000Z`)
+
+    if (error) {
+        console.error('[getNextReceiptSequence error]:', error)
+        return 1
+    }
+
+    return Math.max(1, Number(count || 0))
+}
+
+const normalizeReceiptPrefix = (rawPrefix: string | null | undefined, gymId?: string): string => {
+    let cleaned = (rawPrefix || '').trim().toUpperCase()
+    if (!cleaned) return 'RCP-'
+
+    if (gymId) {
+        const escapedGymId = gymId.trim().toUpperCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+        cleaned = cleaned.replace(new RegExp(`-?${escapedGymId}-?`, 'gi'), '-')
+    }
+
+    // Strip any embedded UUID
+    cleaned = cleaned.replace(
+        /-?[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}-?/gi,
+        '-'
+    )
+
+    cleaned = cleaned.replace(/-{2,}/g, '-').replace(/^-+/, '').trim()
+    if (!cleaned || cleaned === '-') return 'RCP-'
+
+    return cleaned.endsWith('-') ? cleaned : `${cleaned}-`
+}
+
+function formatReceiptNumber(prefix: string, seqNumber: number, todayIso: string, gymId?: string) {
+    const cleanPrefix = normalizeReceiptPrefix(prefix, gymId)
     const [yyyy, mm] = todayIso.split('-')
     const padded = String(seqNumber).padStart(3, '0')
     return `${cleanPrefix}${yyyy}${mm}-${padded}`
@@ -117,13 +164,8 @@ function revalidateMemberOnly() {
     revalidatePath('/dashboard/members')
 }
 
-function revalidateMemberAndDashboard() {
-    revalidatePath('/dashboard')
-    revalidatePath('/dashboard/members')
-}
-
 function revalidateAllBillingViews() {
-    revalidatePath('/dashboard/')
+    revalidatePath('/dashboard')
     revalidatePath('/dashboard/members')
     revalidatePath('/dashboard/payments')
 }
@@ -150,7 +192,6 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
     const normalizedTargetName = normalizeNameForMatch(full_name)
     const normalizedTargetPhone = normalizePhoneForMatch(phone)
 
-    // Parallel plan lookup + duplicate phone check
     const [planResult, candidateResult] = await Promise.all([
         supabase
             .from('membership_plans')
@@ -226,13 +267,7 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
         endDateDDMMYYYY,
     } = calculateSubscriptionDatesDDMMYYYY(rawStartInput, durationMonths)
 
-    // Upload avatar + fetch receipt settings in parallel
-    const [photo_url, receiptSettingsResult] = await Promise.all([
-        uploadMemberAvatar(supabase, gymRow.id, avatarFile),
-        Boolean(gymRow.is_onboarded)
-            ? supabase.from('receipt_settings').select('*').eq('gym_id', gymRow.id).maybeSingle()
-            : Promise.resolve({ data: null }),
-    ])
+    const photo_url = await uploadMemberAvatar(supabase, gymRow.id, avatarFile)
 
     const planPrice = Math.max(0, Number(plan.price || 0))
     const finalTotal = Math.max(0, planPrice - discount)
@@ -245,96 +280,57 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
         paymentStatus = 'unpaid'
     }
 
-    const { data: member, error: memberError } = await supabase
-        .from('members')
-        .insert({
-            gym_id: gymRow.id,
-            full_name,
-            phone,
-            email,
-            gender,
-            photo_url,
-            status: 'active',
-        })
-        .select('id')
-        .single()
+    const collectedByStaffId = role === 'trainer' ? staffId : null
 
-    if (memberError || !member) {
-        console.error("Error adding member:", memberError)
+    const { data: rpcRows, error: rpcError } = await supabase.rpc(
+        'add_member_with_subscription_atomic',
+        {
+            p_gym_id: gymRow.id,
+            p_full_name: full_name,
+            p_phone: phone,
+            p_email: email,
+            p_gender: gender,
+            p_photo_url: photo_url,
+            p_plan_id: plan.id,
+            p_start_date: startIso,
+            p_end_date: endDateIso,
+            p_total_amount: finalTotal,
+            p_amount_paid: amountPaid,
+            p_discount: discount,
+            p_due_amount: dueAmount,
+            p_payment_status: paymentStatus,
+            p_payment_method: paymentMethod,
+            p_collected_by_staff_id: collectedByStaffId,
+        }
+    )
+
+    if (rpcError || !rpcRows?.length) {
+        console.error("Add Member Atomic RPC Error:", rpcError)
         const avatarPath = extractAvatarStoragePath(photo_url)
         if (avatarPath) {
             await supabase.storage.from('member-photos').remove([avatarPath])
         }
-        throw new Error("Failed to create member")
+        throw new Error(rpcError?.message || "Failed to register member")
     }
 
-    const { data: subscription, error: subError } = await supabase
-        .from('subscriptions')
-        .insert({
-            gym_id: gymRow.id,
-            member_id: member.id,
-            plan_id: plan.id,
-            start_date: startIso,
-            end_date: endDateIso,
-            total_amount: finalTotal,
-            amount_paid: amountPaid,
-            discount,
-            due_amount: dueAmount,
-            payment_status: paymentStatus,
-            payment_method: paymentMethod,
-            status: 'active',
-        })
-        .select('id')
-        .single()
-
-    if (subError || !subscription) {
-        console.error("Error creating subscription:", subError)
-        const avatarPath = extractAvatarStoragePath(photo_url)
-        await Promise.all([
-            supabase.from('members').delete().eq('id', member.id).eq('gym_id', gymRow.id),
-            avatarPath ? supabase.storage.from('member-photos').remove([avatarPath]) : Promise.resolve(),
-        ])
-        throw new Error("Failed to create subscription")
-    }
-
-    let createdPaymentId: string | null = null
-    const collectedByStaffId = role === 'trainer' ? staffId : null
-
-    if (amountPaid > 0) {
-        const { data: paymentRow, error: paymentError } = await supabase
-            .from('payments')
-            .insert({
-                gym_id: gymRow.id,
-                member_id: member.id,
-                subscription_id: subscription.id,
-                amount_paid: amountPaid,
-                payment_type: 'registration',
-                payment_method: paymentMethod,
-                collected_by_staff_id: collectedByStaffId,
-            })
-            .select('id')
-            .single()
-
-        if (paymentError || !paymentRow) {
-            console.error("Registration Payment Log Error:", paymentError)
-            throw new Error(paymentError?.message || "Failed to log registration payment")
-        }
-            createdPaymentId = paymentRow.id
-    }
+    const createdMemberId: string = rpcRows[0].member_id
+    const createdPaymentId: string | null = rpcRows[0].payment_id || null
 
     let receipt: PostPaymentReceiptData | null = null
 
     if (Boolean(gymRow.is_onboarded)) {
-        const receiptSettings = receiptSettingsResult.data
-        const paymentCountRes = createdPaymentId
-            ? await supabase.from('payments').select('id', { count: 'estimated', head: true }).eq('gym_id', gymRow.id)
-            : { count: 1 }
+        const [receiptSettingsResult, seq] = await Promise.all([
+            supabase.from('receipt_settings').select('*').eq('gym_id', gymRow.id).maybeSingle(),
+            createdPaymentId
+                ? getNextReceiptSequence(gymRow.id, todayIso)
+                : Promise.resolve(1),
+        ])
 
-        const seq = paymentCountRes.count || 1
-        const prefix = receiptSettings?.receipt_prefix || `RCP-${gymRow.id}-`
+        const receiptSettings = receiptSettingsResult.data
+        const prefix = receiptSettings?.receipt_prefix || 'RCP-'
         const receiptNumber = createdPaymentId
-            ? formatReceiptNumber(prefix, seq, todayIso)
-            : `${prefix.trim().toUpperCase()}DRAFT`
+            ? formatReceiptNumber(prefix, seq, todayIso, gymRow.id)
+            : `${normalizeReceiptPrefix(prefix, gymRow.id)}DRAFT`
 
         receipt = {
             gymName: receiptSettings?.gym_name || gymRow.name || 'Your Gym',
@@ -366,11 +362,11 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
         }
     }
 
-    revalidateMemberAndDashboard()
+    revalidateAllBillingViews()
 
     return {
         success: true,
-        memberId: member.id,
+        memberId: createdMemberId,
         receipt,
     }
 }
@@ -416,6 +412,7 @@ export async function getMembers() {
                     id,
                     start_date,
                     end_date,
+                    due_amount,
                     status,
                     created_at,
                     membership_plans (plan_name, duration_months)
@@ -481,20 +478,24 @@ export async function deleteMembers(memberId: string) {
 
     if (memberError) throw new Error("Failed to delete member")
 
-    revalidateMemberAndDashboard()
+    revalidateAllBillingViews()
 }
 
 export async function renewMemberSubscription(formData: FormData) {
     const { supabase, gym: gymRow, role, staffId } = await requireAuthedGymContext()
 
-    const memberId = String(formData.get('member_id') || '')
-    const planId = String(formData.get('plan_id') || '')
-    const startDate = String(formData.get('start_date') || '')
+    const memberId = String(formData.get('member_id') || '').trim()
+    const planId = String(formData.get('plan_id') || '').trim()
+    const startDate = String(formData.get('start_date') || '').trim()
     const durationMonths = Number(formData.get('duration_months') || 1)
     const totalAmount = Math.max(0, Number(formData.get('total_amount') || 0))
     const discount = Math.max(0, Number(formData.get('discount') || 0))
     const amountPaid = Math.max(0, Number(formData.get('amount_paid') || 0))
     const paymentMethod = (String(formData.get('payment_method') || 'upi')).toLowerCase()
+
+    if (!memberId || !planId) {
+        throw new Error("Member or plan is missing")
+    }
 
     const finalPlanPrice = Math.max(0, totalAmount - discount)
     const dueAmount = Math.max(0, finalPlanPrice - amountPaid)
@@ -506,7 +507,7 @@ export async function renewMemberSubscription(formData: FormData) {
         paymentStatus = 'unpaid'
     }
 
-    const [{ data: latestSub }, { data: member }, { data: plan }, receiptSettingsRes] = await Promise.all([
+    const [{ data: latestSub }, { data: member }, { data: plan }] = await Promise.all([
         supabase
             .from('subscriptions')
             .select('end_date')
@@ -527,9 +528,6 @@ export async function renewMemberSubscription(formData: FormData) {
             .eq('id', planId)
             .eq('gym_id', gymRow.id)
             .single(),
-        Boolean(gymRow.is_onboarded)
-            ? supabase.from('receipt_settings').select('*').eq('gym_id', gymRow.id).maybeSingle()
-            : Promise.resolve({ data: null }),
     ])
 
     const todayIso = getLocalTodayIso()
@@ -549,119 +547,48 @@ export async function renewMemberSubscription(formData: FormData) {
         endDateDDMMYYYY,
     } = calculateSubscriptionDatesDDMMYYYY(effectiveStartDate, effectiveMonths)
 
-    await supabase
-        .from('subscriptions')
-        .update({ status: 'expired' })
-        .eq('member_id', memberId)
-        .eq('gym_id', gymRow.id)
-        .eq('status', 'active')
-
-    const { data: previousActiveSubs } = await supabase
-        .from('subscriptions')
-        .select('id')
-        .eq('member_id', memberId)
-        .eq('gym_id', gymRow.id)
-        .eq('status', 'active')
-
-    const previousActiveSubIds = (previousActiveSubs || []).map(s => s.id)
-
-    if (previousActiveSubIds.length > 0) {
-        await supabase
-            .from('subscriptions')
-            .update({ status: 'expired' })
-            .in('id', previousActiveSubIds)
-            .eq('gym_id', gymRow.id)
-    }
-
-    const { data: subscription, error: subError } = await supabase
-        .from('subscriptions')
-        .insert({
-            gym_id: gymRow.id,
-            member_id: memberId,
-            plan_id: planId,
-            start_date: startIso,
-            end_date: endDate,
-            total_amount: finalPlanPrice,
-            amount_paid: amountPaid,
-            due_amount: dueAmount,
-            discount,
-            payment_status: paymentStatus,
-            payment_method: paymentMethod,
-            status: 'active',
-        })
-        .select("id")
-        .single()
-
-    if (subError || !subscription) {
-        if (previousActiveSubIds.length > 0) {
-            await supabase
-                .from('subscriptions')
-                .update({ status: 'active' })
-                .in('id', previousActiveSubIds)
-                .eq('gym_id', gymRow.id)
-        }
-        throw new Error("Failed to renew subscription")
-    }
-
-    let createdPaymentId: string | null = null
     const collectedByStaffId = role === 'trainer' ? staffId : null
 
-    if (amountPaid > 0) {
-        const { data: paymentRow, error: paymentError } = await supabase
-            .from('payments')
-            .insert({
-                gym_id: gymRow.id,
-                member_id: memberId,
-                subscription_id: subscription.id,
-                amount_paid: amountPaid,
-                payment_type: 'renewal',
-                payment_method: paymentMethod,
-                collected_by_staff_id: collectedByStaffId,
-            })
-            .select('id')
-            .single()
-
-        if (paymentError || !paymentRow) {
-            const { error: deleteSubError } = await supabase
-                .from('subscriptions')
-                .delete()
-                .eq('id', subscription.id)
-                .eq('gym_id', gymRow.id)
-
-            if (deleteSubError) {
-                console.error("Failed to rollback new subsctiption:", deleteSubError)
-            }
-
-            if (previousActiveSubIds.length > 0) {
-                const { error: restoreSubError } = await supabase
-                    .from('subscriptions')
-                    .update({ status: 'active' })
-                    .in('id', previousActiveSubIds)
-                    .eq('gym_id', gymRow.id)
-                if (restoreSubError) {
-                    console.error("Failed to restore previous active subscriptions:", restoreSubError)
-                }
-            }
-
-            console.error("Renewal Payment Log Error:", paymentError)
-            throw new Error(paymentError?.message || "Failed to log renewal payment")
+    const { data: rpcRows, error: rpcError } = await supabase.rpc(
+        'renew_member_subscription_atomic',
+        {
+            p_gym_id: gymRow.id,
+            p_member_id: memberId,
+            p_plan_id: planId,
+            p_start_date: startIso,
+            p_end_date: endDate,
+            p_total_amount: finalPlanPrice,
+            p_amount_paid: amountPaid,
+            p_discount: discount,
+            p_due_amount: dueAmount,
+            p_payment_status: paymentStatus,
+            p_payment_method: paymentMethod,
+            p_collected_by_staff_id: collectedByStaffId,
         }
-        createdPaymentId = paymentRow?.id || null
+    )
+
+    if (rpcError || !rpcRows?.length) {
+        console.error("Renewal Atomic RPC Error:", rpcError)
+        throw new Error(rpcError?.message || "Failed to renew subscription and log payment")
     }
+
+    const createdPaymentId: string | null = rpcRows[0].payment_id || null
 
     let receipt: PostPaymentReceiptData | null = null
 
     if (Boolean(gymRow.is_onboarded)) {
-        const receiptSettings = receiptSettingsRes.data
-        const paymentsCountRes = createdPaymentId
-            ? await supabase.from('payments').select('id', { count: 'estimated', head: true }).eq('gym_id', gymRow.id)
-            : { count: 1 }
+        const [receiptSettingsRes, seq] = await Promise.all([
+            supabase.from('receipt_settings').select('*').eq('gym_id', gymRow.id).maybeSingle(),
+            createdPaymentId
+                ? getNextReceiptSequence(gymRow.id, todayIso)
+                : Promise.resolve(1),
+        ])
 
-        const seq = paymentsCountRes.count || 1
-        const prefix = (receiptSettings?.receipt_prefix || 'RCP-').trim().toUpperCase()
+        const receiptSettings = receiptSettingsRes.data
+        const prefix = receiptSettings?.receipt_prefix || 'RCP-'
         const receiptNumber = createdPaymentId
-            ? formatReceiptNumber(prefix, seq, todayIso)
-            : `${prefix}DRAFT`
+            ? formatReceiptNumber(prefix, seq, todayIso, gymRow.id)
+            : `${normalizeReceiptPrefix(prefix, gymRow.id)}DRAFT`
 
         const planName = plan?.plan_name || 'Membership Renewal'
         const rate = Number(plan?.price ?? totalAmount)
@@ -704,12 +631,16 @@ export async function renewMemberSubscription(formData: FormData) {
 export async function clearMemberDue(formData: FormData) {
     const { supabase, gym: gymRow, role, staffId } = await requireAuthedGymContext()
 
-    const subscriptionId = String(formData.get('subscription_id') || '')
-    const memberId = String(formData.get('member_id') || '')
+    const subscriptionId = String(formData.get('subscription_id') || '').trim()
+    const memberId = String(formData.get('member_id') || '').trim()
     const amountPaying = Math.max(0, Number(formData.get('amount_paid') || 0))
     const paymentMethod = (String(formData.get('payment_method') || 'upi')).toLowerCase()
 
-    const [{ data: sub }, { data: member }, receiptSettingsRes] = await Promise.all([
+    if (!subscriptionId || !memberId) {
+        throw new Error("Subscription or member is missing")
+    }
+
+    const [{ data: sub }, { data: member }] = await Promise.all([
         supabase
             .from('subscriptions')
             .select('id, end_date, due_amount, amount_paid, membership_plans(plan_name)')
@@ -722,71 +653,50 @@ export async function clearMemberDue(formData: FormData) {
             .eq('id', memberId)
             .eq('gym_id', gymRow.id)
             .single(),
-        Boolean(gymRow.is_onboarded)
-            ? supabase.from('receipt_settings').select('*').eq('gym_id', gymRow.id).maybeSingle()
-            : Promise.resolve({ data: null }),
     ])
 
     if (!sub) throw new Error("Subscription not found")
 
-    const currentDue = Number(sub.due_amount || 0)
-    const currentPaid = Number(sub.amount_paid || 0)
-
-    const payAmount = amountPaying > 0 ? Math.min(amountPaying, currentDue) : currentDue
-    const newDue = Math.max(0, currentDue - payAmount)
-    const newPaid = currentPaid + payAmount
-    const newPaymentStatus = newDue === 0 ? 'paid' : 'partial'
-
-    await supabase
-        .from('subscriptions')
-        .update({
-            due_amount: newDue,
-            amount_paid: newPaid,
-            payment_status: newPaymentStatus,
-            payment_method: paymentMethod,
-        })
-        .eq('id', subscriptionId)
-        .eq('gym_id', gymRow.id)
-
-    let createdPaymentId: string | null = null
+    const payAmountToSend = amountPaying > 0 ? amountPaying : Number(sub.due_amount || 0)
     const collectedByStaffId = role === 'trainer' ? staffId : null
 
-    if (payAmount > 0) {
-        const { data: paymentRow, error: paymentError } = await supabase
-            .from('payments')
-            .insert({
-                gym_id: gymRow.id,
-                member_id: memberId,
-                subscription_id: subscriptionId,
-                amount_paid: payAmount,
-                payment_type: 'due_clear',
-                payment_method: paymentMethod,
-                collected_by_staff_id: collectedByStaffId,
-            })
-            .select('id')
-            .single()
-
-        if (paymentError || !paymentRow) {
-            console.error("Due Clearance Payment Log Error:", paymentError)
-            throw new Error(paymentError?.message || "Failed to log due clearance payment")
+    const { data: rpcRows, error: rpcError } = await supabase.rpc(
+        'clear_member_due_atomic',
+        {
+            p_gym_id: gymRow.id,
+            p_member_id: memberId,
+            p_subscription_id: subscriptionId,
+            p_amount_paying: payAmountToSend,
+            p_payment_method: paymentMethod,
+            p_collected_by_staff_id: collectedByStaffId,
         }
-        createdPaymentId = paymentRow?.id || null
+    )
+
+    if (rpcError || !rpcRows?.length) {
+        console.error("Due Clearance Atomic RPC Error:", rpcError)
+        throw new Error(rpcError?.message || "Failed to settle pending due")
     }
+
+    const createdPaymentId: string | null = rpcRows[0].payment_id || null
+    const appliedAmount = Number(rpcRows[0].applied_amount || 0)
+    const newDue = Number(rpcRows[0].new_due_amount || 0)
 
     const todayIso = getLocalTodayIso()
     let receipt: PostPaymentReceiptData | null = null
 
     if (Boolean(gymRow.is_onboarded)) {
-        const receiptSettings = receiptSettingsRes.data
-        const paymentsCountRes = createdPaymentId
-            ? await supabase.from('payments').select('id', { count: 'estimated', head: true }).eq('gym_id', gymRow.id)
-            : { count: 1 }
+        const [receiptSettingsRes, seq] = await Promise.all([
+            supabase.from('receipt_settings').select('*').eq('gym_id', gymRow.id).maybeSingle(),
+            createdPaymentId
+                ? getNextReceiptSequence(gymRow.id, todayIso)
+                : Promise.resolve(1),
+        ])
 
-        const seq = paymentsCountRes.count || 1
-        const prefix = (receiptSettings?.receipt_prefix || 'RCP-').trim().toUpperCase()
+        const receiptSettings = receiptSettingsRes.data
+        const prefix = receiptSettings?.receipt_prefix || 'RCP-'
         const receiptNumber = createdPaymentId
-            ? formatReceiptNumber(prefix, seq, todayIso)
-            : `${prefix}DRAFT`
+            ? formatReceiptNumber(prefix, seq, todayIso, gymRow.id)
+            : `${normalizeReceiptPrefix(prefix, gymRow.id)}DRAFT`
 
         const rawPlan = sub.membership_plans
         const planObj = Array.isArray(rawPlan) ? rawPlan[0] : rawPlan
@@ -811,13 +721,13 @@ export async function clearMemberDue(formData: FormData) {
                 {
                     qty: 1,
                     description: `${planName} (Due Settlement)`,
-                    unitCost: payAmount,
-                    amount: payAmount,
+                    unitCost: appliedAmount,
+                    amount: appliedAmount,
                 },
             ],
-            subtotalAmount: payAmount,
+            subtotalAmount: appliedAmount,
             discountAmount: 0,
-            totalAmount: payAmount,
+            totalAmount: appliedAmount,
             dueAmount: newDue,
         }
     }

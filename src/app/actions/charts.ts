@@ -1,7 +1,8 @@
-import { createClient } from '@/lib/supabase/server'
+'use server'
+
+import { getAuthGymContext } from '@/lib/supabase/auth-context'
 import { subMonths, subDays, format, startOfMonth, endOfMonth, startOfDay, endOfDay } from 'date-fns'
 
-// DUMMY DATA FALLBACKS
 const DUMMY_REVENUE_DATA = [
     { month: 'May', revenue: 15000 },
     { month: 'Jun', revenue: 22000 },
@@ -21,15 +22,32 @@ const DUMMY_WEEKLY_ATTENDANCE_DATA = [
     { day: 'Sun', morning: 10, evening: 8, total: 18 },
 ]
 
+async function resolveVerifiedChartContext(requestedGymId?: string) {
+    const { supabase, user, gym, role } = await getAuthGymContext()
+    if (!user || !gym || !role) {
+        return null
+    }
+    if (requestedGymId && requestedGymId !== gym.id) {
+        return null
+    }
+    return {
+        supabase,
+        gymId: gym.id,
+        isOwner: role === 'owner',
+    }
+}
+
 /**
- * Revenue Chart Action (Payments Table) - Optimized with O(1) Lookup Map
+ * Revenue Chart Action (Payments Table) - Owner-only + O(1) Lookup Map
  */
-export async function getMonthlyRevenueTrend(gymId: string, useDummy = false) {
+export async function getMonthlyRevenueTrend(gymId?: string, useDummy = false) {
+    const ctx = await resolveVerifiedChartContext(gymId)
+    if (!ctx || !ctx.isOwner) return []
+
     if (useDummy) return DUMMY_REVENUE_DATA
 
-    const supabase = await createClient()
+    const { supabase, gymId: verifiedGymId } = ctx
 
-    // Last 6 Months range definition
     const last6Months = Array.from({ length: 6 }).map((_, i) => {
         const d = subMonths(new Date(), 5 - i)
         return {
@@ -44,21 +62,19 @@ export async function getMonthlyRevenueTrend(gymId: string, useDummy = false) {
     const { data: payments, error } = await supabase
         .from('payments')
         .select('amount_paid, created_at')
-        .eq('gym_id', gymId)
+        .eq('gym_id', verifiedGymId)
         .gte('created_at', startDate)
         .lte('created_at', endDate)
 
     const validPayments = (!error && payments) ? payments : []
 
-    // Group payments by 'yyyy-MM' into a fast lookup map
     const revenueMap: Record<string, number> = {}
     for (const p of validPayments) {
         if (!p.created_at) continue
-        const key = p.created_at.slice(0, 7) // Fast ISO substring 'yyyy-MM'
+        const key = p.created_at.slice(0, 7)
         revenueMap[key] = (revenueMap[key] || 0) + Number(p.amount_paid || 0)
     }
 
-    // Map through months in O(1) time
     return last6Months.map(m => ({
         month: m.monthLabel,
         revenue: revenueMap[m.monthYearKey] || 0
@@ -66,41 +82,41 @@ export async function getMonthlyRevenueTrend(gymId: string, useDummy = false) {
 }
 
 /**
- * Weekly Attendance Trend - Optimized with Pre-aggregated Dictionary Map
+ * Weekly Attendance Trend - Verified Gym Context + Pre-aggregated Dictionary Map
  */
-export async function getWeeklyAttendanceTrend(gymId: string, useDummy = false) {
+export async function getWeeklyAttendanceTrend(gymId?: string, useDummy = false) {
+    const ctx = await resolveVerifiedChartContext(gymId)
+    if (!ctx) return []
+
     if (useDummy) return DUMMY_WEEKLY_ATTENDANCE_DATA
 
-    const supabase = await createClient()
+    const { supabase, gymId: verifiedGymId } = ctx
 
-    // Rolling 7 Days (Today + Past 6 Days)
     const last7Days = Array.from({ length: 7 }).map((_, i) => {
         const d = subDays(new Date(), 6 - i)
         return {
             dateStr: format(d, 'yyyy-MM-dd'),
-            dayLabel: format(d, 'EEE'), // E.g., 'Mon', 'Sun'
+            dayLabel: format(d, 'EEE'),
         }
     })
 
     const startDate = startOfDay(subDays(new Date(), 6)).toISOString()
     const endDate = endOfDay(new Date()).toISOString()
 
-    // Single lightweight query for past 7 days
     const { data: attendance, error } = await supabase
         .from('attendance')
         .select('id, check_in_time')
-        .eq('gym_id', gymId)
+        .eq('gym_id', verifiedGymId)
         .gte('check_in_time', startDate)
         .lte('check_in_time', endDate)
 
     const validAttendance = (!error && attendance) ? attendance : []
 
-    // Group attendance by date string with pre-calculated morning/evening counts
     const attendanceMap: Record<string, { morning: number; evening: number }> = {}
 
     for (const record of validAttendance) {
         if (!record.check_in_time) continue
-        const dateKey = record.check_in_time.slice(0, 10) // Fast ISO substring 'yyyy-MM-dd'
+        const dateKey = record.check_in_time.slice(0, 10)
 
         if (!attendanceMap[dateKey]) {
             attendanceMap[dateKey] = { morning: 0, evening: 0 }
@@ -114,7 +130,6 @@ export async function getWeeklyAttendanceTrend(gymId: string, useDummy = false) 
         }
     }
 
-    // Map through the 7 days efficiently
     return last7Days.map((day) => {
         const counts = attendanceMap[day.dateStr] || { morning: 0, evening: 0 }
         return {
