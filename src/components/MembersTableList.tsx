@@ -6,6 +6,7 @@ import { PostPaymentDialog, type PostPaymentReceiptData } from "@/components/sha
 import Image from "next/image"
 import { AlertCircle, Search, X } from "lucide-react"
 import { getInitials } from "@/lib/utils"
+import { formatIsoToDDMMYYYY } from "@/lib/dates"
 import { getMemberStatus } from "@/lib/subscription"
 import RenewMemberModal from "@/components/RenewMemberModal"
 import ClearDueButton from "@/components/ClearDueButton"
@@ -19,6 +20,7 @@ import {
 } from "@/components/ui/table"
 import EditMemberModal from "./EditMemberModal"
 import { DeleteMemberButton } from "./DeleteMemberButton"
+
 
 type MembershipPlan = {
     id: string
@@ -48,9 +50,10 @@ type Member = {
 type MembersTableListProps = {
     initialMembers: Member[]
     activePlans: MembershipPlan[]
+    isOwner?: boolean
 }
 
-export default function MembersTableList({ initialMembers, activePlans }: MembersTableListProps) {
+export default function MembersTableList({ initialMembers, activePlans, isOwner = false }: MembersTableListProps) {
     const router = useRouter()
     const [selectedDuration, setSelectedDuration] = useState<string>('all')
     const [searchTerm, setSearchTerm] = useState('')
@@ -189,7 +192,7 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
                         <TableBody className="divide-y divide-slate-100 dark:divide-slate-800">
                             {filteredMembers.map((member) => {
                                 const endDate = member.rawEndDate  
-                                    ? new Date(member.rawEndDate).toLocaleDateString('en-IN') 
+                                    ? formatIsoToDDMMYYYY(member.rawEndDate)
                                     : 'N/A'
                                 
                                 const statusInfo = getMemberStatus(member.rawEndDate ?? null)
@@ -247,7 +250,7 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
 
                                         <TableCell className="text-right">
                                             <div className="flex items-center justify-end gap-1.5">
-                                                {member.dueAmount > 0 && member.latestSub && (
+                                                {isOwner && member.dueAmount > 0 && member.latestSub && (
                                                     <ClearDueButton 
                                                         subscriptionId={member.latestSub.id}
                                                         memberId={member.id}
@@ -282,10 +285,12 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
 
                                                 <EditMemberModal member={{ ...member, phone: member.phone ?? '' }} />
 
-                                                <DeleteMemberButton 
-                                                    memberId={member.id} 
-                                                    memberName={member.full_name} 
-                                                />
+                                                {isOwner && (
+                                                    <DeleteMemberButton 
+                                                        memberId={member.id} 
+                                                        memberName={member.full_name} 
+                                                    />
+                                                )}
                                             </div>
                                         </TableCell>
                                     </TableRow>

@@ -29,14 +29,16 @@ type PaymentSortProps = {
     initialPayments: PaymentLogItem[]
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
 // Deterministic Date Formatter
 function formatDate(dateString: string) {
     if (!dateString) return ''
     const date = new Date(dateString)
+    if(Number.isNaN(date.getTime())) return ''
     
     const day = date.getDate()
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-    const month = months[date.getMonth()]
+    const month = MONTHS[date.getMonth()]
     const year = date.getFullYear()
     
     let hours = date.getHours()
@@ -50,7 +52,7 @@ function formatDate(dateString: string) {
 }
 
 export default function PaymentSort({ initialPayments }: PaymentSortProps) {
-    const [timeRange, setTimeRange] = useState<TimeRange>('month')
+    const [timeRange, setTimeRange] = useState<TimeRange>('all')
     const [selectedReceipt, setSelectedReceipt] = useState<PostPaymentReceiptData | null>(null)
     const [receiptOpen, setReceiptOpen] = useState(false)
 
@@ -64,6 +66,8 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
         if (timeRange === 'all') return true
 
         const paymentDate = new Date(p.created_at)
+        if (Number.isNaN(paymentDate.getTime())) return false
+
         const now = new Date()
 
         if (timeRange === 'today') {
@@ -174,8 +178,9 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                     {(['today', 'week', 'month', 'all'] as TimeRange[]).map((range) => (
                         <button
                             key={range}
+                            type="button"
                             onClick={() => setTimeRange(range)}
-                            className={`flex-1 sm:flex-initial px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-center ${
+                            className={`flex-1 sm:flex-initial px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-center cursor-pointer ${
                                 timeRange === range
                                     ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm font-semibold border border-slate-200/50 dark:border-slate-700"
                                     : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-700/50"

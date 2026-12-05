@@ -1,7 +1,14 @@
 import { getReceiptSettings } from '@/app/actions/receipt-settings'
+import { getAuthGymContext } from '@/lib/supabase/auth-context'
+import { redirect } from 'next/navigation'
 import { ReceiptSettingsForm } from '@/components/ReceiptSettingsForm'
 
 export default async function ReceiptSettingsPage() {
+    const { user, gym, role } = await getAuthGymContext()
+    if (!user) redirect('/login')
+    if (!gym || !role) redirect('/access-pending')
+    if (role !== 'owner') redirect('/dashboard')
+        
     const { data, error } = await getReceiptSettings()
 
     return (

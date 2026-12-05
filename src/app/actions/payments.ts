@@ -1,6 +1,7 @@
 'use server'
 
-import { createClient } from "@/lib/supabase/server";
+import { getAuthGymContext } from "@/lib/supabase/auth-context";
+import { formatIsoToDDMMYYYY } from "@/lib/dates";
 import type { PostPaymentReceiptData } from "@/components/shared/PostPaymentDialog";
 
 export type PaymentLogItem = {
@@ -17,29 +18,26 @@ export type PaymentLogItem = {
     receipt?: PostPaymentReceiptData | null
 }
 
-function formatDisplayDate(isoOrDate: string | Date) {
-    const d = typeof isoOrDate === 'string' ? new Date(isoOrDate) : isoOrDate
+function formatReceiptDate(isoOrDate: string | Date): string {
+    const raw = typeof isoOrDate === 'string' ? isoOrDate : isoOrDate.toISOString()
+    const datePart = raw.slice(0, 10)
+    if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
+        return formatIsoToDDMMYYYY(datePart)
+    }
+    const d = new Date(raw)
     if (Number.isNaN(d.getTime())) return ''
-    return d.toLocaleDateString('en-IN', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric'
-    })
+    return formatIsoToDDMMYYYY(d.toISOString().slice(0, 10))
 }
 
 export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error: string | null }> {
-    const supabase = await createClient()
+    const { supabase, user, gym, role} = await getAuthGymContext()
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) return { data: [], error: "Unauthorized" }
+    if (!user) return { data: [], error: "Unauthorized" }
 
-    const { data: gym, error: gymError } = await supabase
-        .from('gyms')
-        .select('*')
-        .eq('owner_id', user.id)
-        .single()
-    
-    if (gymError || !gym) return { data: [], error: "Gym not found" }
+    if (!gym) return { data: [], error: "Gym not found" }
+
+    const isOwner = role === 'owner'
+    if (!isOwner) return { data: [], error: "Unauthorized: Only gym owners can access payment logs" }
 
     const { data: payments, error } = await supabase
         .from('payments')
@@ -106,10 +104,8 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error:
         const planObj = Array.isArray(rawPlan) ? (rawPlan[0] ?? null) : rawPlan
         
         const seqNumber = totalCount - index
-        const createdDate = new Date(p.created_at)
-        const ym = Number.isNaN(createdDate.getTime())
-            ? ''
-            : `${createdDate.getFullYear()}${String(createdDate.getMonth() + 1).padStart(2, '0')}`
+        const datePart = typeof p.created_at === 'string' ? p.created_at.slice(0, 10) : ''
+        const ym = /^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart.slice(0, 7).replace('-', '') : ''
         const receiptNumber = `${prefix}${ym ? `${ym}-` : ''}${String(seqNumber).padStart(3, '0')}`
 
         const paidNum = Number(p.amount_paid || 0)
@@ -118,17 +114,17 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error:
         const months = planObj?.duration_months ? ` (${planObj.duration_months} mo)` : ''
 
         const receipt: PostPaymentReceiptData = {
-            gymName: receiptSettings?.gym_name || gym.name || gym.gym_name || 'Your Gym',
+            gymName: receiptSettings?.gym_name || gym.name || 'Your Gym',
             logoUrl: receiptSettings?.logo_url ?? gym.logo_url ?? null,
             showLogo: receiptSettings?.show_logo ?? true,
-            address: receiptSettings?.address || gym.address || '',
+            address: receiptSettings?.address || '',
             phone: receiptSettings?.phone || gym.phone || '',
             gstNumber: receiptSettings?.gst_number || null,
             footerNote: receiptSettings?.footer_note || 'Thank you for training with us!',
             receiptNumber,
-            receiptDate: formatDisplayDate(p.created_at),
+            receiptDate: formatReceiptDate(p.created_at),
             paymentMode: (p.payment_method || 'CASH').toUpperCase(),
-            validUntil: subObj?.end_date ? formatDisplayDate(subObj.end_date) : undefined,
+            validUntil: subObj?.end_date ? formatReceiptDate(subObj.end_date) : undefined,
             memberName: memberObj?.full_name || 'Member',
             memberPhone: memberObj?.phone || undefined,
             memberEmail: memberObj?.email || undefined,

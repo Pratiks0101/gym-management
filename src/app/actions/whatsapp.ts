@@ -1,6 +1,7 @@
 'use server'
 
-import { createClient } from '@/lib/supabase/server'
+import { getAuthGymContext } from '@/lib/supabase/auth-context'
+import { addDaysToIso, getLocalTodayIso } from '@/lib/dates'
 
 export type MemberSummary = {
     id: string
@@ -34,14 +35,30 @@ function firstOrSelf<T>(value: T | T[] | null | undefined): T | null {
     return Array.isArray(value) ? (value[0] ?? null) : value
 }
 
-// Fetch members whose subscription expires in next N days (Optimized)
-export async function getExpiringSubscriptions(gymId: string, daysAhead: number = 7): Promise<ExpiringMember[]> {
-    const supabase = await createClient()
+async function resolveWhatsappContext(requestedGymId?: string) {
+    const { supabase, user, gym, role } = await getAuthGymContext()
+    if (!user || !gym || !role) {
+        return null
+    }
+    if (requestedGymId && requestedGymId !== gym.id) {
+        return null
+    }
+    return {
+        supabase,
+        gymId: gym.id,
+        isOwner: role === 'owner',
+    }
+}
 
-    const today = new Date().toISOString().split('T')[0]
-    const targetDate = new Date()
-    targetDate.setDate(targetDate.getDate() + daysAhead)
-    const nextDaysLimit = targetDate.toISOString().split('T')[0]
+// Fetch members whose subscription expires in next N days (Local dates + verified gym)
+export async function getExpiringSubscriptions(gymId?: string, daysAhead: number = 7): Promise<ExpiringMember[]> {
+    const ctx = await resolveWhatsappContext(gymId)
+    if (!ctx) return []
+
+    const { supabase, gymId: verifiedGymId } = ctx
+    const safeDays = Number.isFinite(daysAhead) && daysAhead >= 0 ? daysAhead : 7
+    const today = getLocalTodayIso()
+    const nextDaysLimit = addDaysToIso(today, safeDays)
 
     const { data, error } = await supabase
         .from('subscriptions')
@@ -52,9 +69,9 @@ export async function getExpiringSubscriptions(gymId: string, daysAhead: number 
             members!inner(id, full_name, phone, photo_url, gym_id),
             membership_plans(plan_name)
         `)
-        .eq('members.gym_id', gymId)
-        .eq('status', 'active') 
-        .gte('end_date', today) 
+        .eq('members.gym_id', verifiedGymId)
+        .eq('status', 'active')
+        .gte('end_date', today)
         .lte('end_date', nextDaysLimit)
         .order('end_date', { ascending: true })
 
@@ -63,7 +80,6 @@ export async function getExpiringSubscriptions(gymId: string, daysAhead: number 
         return []
     }
 
-    // Fast deduplication map
     const memberLatestMap = new Map<string, ExpiringMember>()
 
     for (const sub of data) {
@@ -77,7 +93,7 @@ export async function getExpiringSubscriptions(gymId: string, daysAhead: number 
                 phone: memberObj.phone,
                 plan_name: planObj?.plan_name || 'General Plan',
                 end_date: sub.end_date,
-                members: memberObj
+                members: memberObj,
             })
         }
     }
@@ -85,12 +101,14 @@ export async function getExpiringSubscriptions(gymId: string, daysAhead: number 
     return Array.from(memberLatestMap.values())
 }
 
-// Fetch expired member list (Optimized)
-export async function getExpiredSubscriptions(gymId: string): Promise<ExpiringMember[]> {
-    const supabase = await createClient()
-    const today = new Date().toISOString().split('T')[0]
+// Fetch expired member list (Local date + verified gym)
+export async function getExpiredSubscriptions(gymId?: string): Promise<ExpiringMember[]> {
+    const ctx = await resolveWhatsappContext(gymId)
+    if (!ctx) return []
 
-    // Fetch all subscriptions ordered by end_date descending (So the latest/newest subscription for every member comes FIRST)
+    const { supabase, gymId: verifiedGymId } = ctx
+    const today = getLocalTodayIso()
+
     const { data, error } = await supabase
         .from('subscriptions')
         .select(`
@@ -100,7 +118,7 @@ export async function getExpiredSubscriptions(gymId: string): Promise<ExpiringMe
             members!inner(id, full_name, phone, photo_url, gym_id),
             membership_plans(plan_name)
         `)
-        .eq('members.gym_id', gymId)
+        .eq('members.gym_id', verifiedGymId)
         .order('end_date', { ascending: false })
 
     if (error || !data || data.length === 0) {
@@ -110,7 +128,6 @@ export async function getExpiredSubscriptions(gymId: string): Promise<ExpiringMe
 
     const memberLatestMap = new Map<string, ExpiringMember & { status: string }>()
 
-    // Process rows: Since data is sorted descending, the FIRST time we see a member, it is guaranteed to be their LATEST subscription.
     for (const sub of data) {
         const memberObj = firstOrSelf(sub.members as MemberSummary | MemberSummary[] | null)
         const memberId = memberObj?.id
@@ -119,7 +136,7 @@ export async function getExpiredSubscriptions(gymId: string): Promise<ExpiringMe
             const rawPlan = sub.membership_plans
             const planObj = firstOrSelf(rawPlan as { plan_name?: string } | { plan_name?: string }[] | null)
             const planName = (planObj as { plan_name?: string } | null)?.plan_name || 'General Plan'
-            
+
             memberLatestMap.set(memberId, {
                 id: memberObj.id,
                 full_name: memberObj.full_name,
@@ -127,22 +144,20 @@ export async function getExpiredSubscriptions(gymId: string): Promise<ExpiringMe
                 plan_name: planName,
                 end_date: sub.end_date,
                 status: sub.status,
-                members: memberObj
+                members: memberObj,
             })
         }
     }
 
-    // Filter: Keep only those whose LATEST subscription end_date is strictly in the past (< today)
-    const trulyExpired = Array.from(memberLatestMap.values()).filter(sub => {
-        return sub.end_date < today
-    })
-
-    return trulyExpired
+    return Array.from(memberLatestMap.values()).filter((sub) => sub.end_date < today)
 }
 
-// Fetch members with pending due amount > 0 (Optimized)
-export async function getPendingDues(gymId: string): Promise<PendingDueMember[]> {
-    const supabase = await createClient()
+// Fetch members with pending due amount > 0 (Owner-only + verified gym)
+export async function getPendingDues(gymId?: string): Promise<PendingDueMember[]> {
+    const ctx = await resolveWhatsappContext(gymId)
+    if (!ctx || !ctx.isOwner) return []
+
+    const { supabase, gymId: verifiedGymId } = ctx
 
     const { data, error } = await supabase
         .from('subscriptions')
@@ -153,7 +168,7 @@ export async function getPendingDues(gymId: string): Promise<PendingDueMember[]>
             members!inner(id, full_name, phone, photo_url, gym_id),
             membership_plans(plan_name)
         `)
-        .eq('members.gym_id', gymId)
+        .eq('members.gym_id', verifiedGymId)
         .gt('due_amount', 0)
         .order('due_amount', { ascending: false })
 
@@ -172,7 +187,7 @@ export async function getPendingDues(gymId: string): Promise<PendingDueMember[]>
             phone: memberObj?.phone || '',
             plan_name: planObj?.plan_name || 'General Plan',
             due_amount: Number(sub.due_amount || 0),
-            members: memberObj ?? undefined
+            members: memberObj ?? undefined,
         }
     })
 }

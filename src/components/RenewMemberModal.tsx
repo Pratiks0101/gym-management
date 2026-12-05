@@ -113,7 +113,6 @@ export default function RenewMemberModal({member, plans, showText = false, onSuc
         }
     }, [member, getTodayString])
 
-    // const isAdvanceRenewal = calculatedStartDate > getTodayString()
     
     const [startDate, setStartDate] = useState<string>(defaultStartDate)
     const [previousDefaultStartDate, setPreviousDefaultStartDate] = useState(defaultStartDate)

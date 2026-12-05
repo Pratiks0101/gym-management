@@ -63,11 +63,16 @@ function getImageExtension(file: File): string {
     return ext && ext !== file.name.toLowerCase() ? ext : 'jpg'
 }
 
+function extractAvatarStoragePath(photoUrl: string | null | undefined): string | null {
+    if (!photoUrl || !photoUrl.includes('/member-photos/')) return null
+    return photoUrl.split('/member-photos/')[1]?.split('?')[0] || null
+}
+
 async function requireAuthedGymContext() {
-    const { supabase, user, gym } = await getAuthGymContext()
+    const { supabase, user, gym, role, staffId } = await getAuthGymContext()
     if (!user) throw new Error("Unauthorized")
-    if (!gym) throw new Error("Gym not found")
-    return { supabase, user, gym }
+    if (!gym || !role) throw new Error("Gym or role not found")
+    return { supabase, user, gym, role, staffId }
 }
 
 async function uploadMemberAvatar(
@@ -108,19 +113,34 @@ async function uploadMemberAvatar(
     return publicUrlData.publicUrl
 }
 
-export async function addMember(formData: FormData): Promise<AddMemberResult> {
-    const { supabase, gym: gymRow } = await requireAuthedGymContext()
+function revalidateMemberOnly() {
+    revalidatePath('/dashboard/members')
+}
 
-    const plan_id = formData.get('plan_id') as string
-    const full_name = (formData.get('full_name') as string)?.trim().replace(/\s+/g, ' ')
-    const phone = (formData.get('phone') as string)?.trim()
-    const email = (formData.get('email') as string)?.trim() || null
-    const gender = formData.get('gender') as string
-    const start_date_str = formData.get('start_date') as string
+function revalidateMemberAndDashboard() {
+    revalidatePath('/dashboard')
+    revalidatePath('/dashboard/members')
+}
+
+function revalidateAllBillingViews() {
+    revalidatePath('/dashboard/')
+    revalidatePath('/dashboard/members')
+    revalidatePath('/dashboard/payments')
+}
+
+export async function addMember(formData: FormData): Promise<AddMemberResult> {
+    const { supabase, gym: gymRow, role, staffId } = await requireAuthedGymContext()
+
+    const plan_id = String(formData.get('plan_id') || '').trim()
+    const full_name = String(formData.get('full_name') || '').trim().replace(/\s+/g, ' ')
+    const phone = String(formData.get('phone') || '').trim()
+    const email = String(formData.get('email') || '').trim() || null
+    const gender = String(formData.get('gender') || 'male')
+    const start_date_str = String(formData.get('start_date') || '')
     const avatarFile = formData.get('avatar_file') as File | null
-    const discount = Number(formData.get('discount') || 0)
-    const amountPaid = Number(formData.get('amount_paid') || 0)
-    const paymentMethod = ((formData.get('payment_method') as string) || 'cash').toLowerCase()
+    const discount = Math.max(0, Number(formData.get('discount') || 0))
+    const amountPaid = Math.max(0, Number(formData.get('amount_paid') || 0))
+    const paymentMethod = (String(formData.get('payment_method') || 'cash')).toLowerCase()
     const confirmDuplicate = formData.get('confirm_duplicate') === 'true'
 
     if (!plan_id || !full_name || !phone) {
@@ -129,21 +149,21 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
 
     const normalizedTargetName = normalizeNameForMatch(full_name)
     const normalizedTargetPhone = normalizePhoneForMatch(phone)
-    const phoneSearchPattern = normalizedTargetPhone ? `%${normalizedTargetPhone}` : phone
 
-    // Run plan lookup and duplicate candidate lookup in parallel
+    // Parallel plan lookup + duplicate phone check
     const [planResult, candidateResult] = await Promise.all([
         supabase
             .from('membership_plans')
             .select('id, plan_name, price, duration_months')
             .eq('id', plan_id)
+            .eq('gym_id', gymRow.id)
             .single(),
-        !confirmDuplicate && normalizedTargetName && normalizedTargetPhone
+        !confirmDuplicate && normalizedTargetPhone
             ? supabase
                 .from('members')
                 .select('id, full_name, phone, status, created_at')
                 .eq('gym_id', gymRow.id)
-                .ilike('phone', phoneSearchPattern)
+                .eq('phone', phone)
             : Promise.resolve({ data: [], error: null }),
     ])
 
@@ -152,7 +172,6 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
         throw new Error(planError?.message || "Plan not found")
     }
 
-    // Warn only when BOTH normalized name and normalized phone match within the same gym
     if (!confirmDuplicate && !candidateResult.error && candidateResult.data?.length) {
         const matchedMembers = candidateResult.data.filter((m) => {
             const sameName = normalizeNameForMatch(m.full_name || '') === normalizedTargetName
@@ -198,7 +217,7 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
     }
 
     const todayIso = getLocalTodayIso()
-    const rawStartInput = start_date_str?.trim() ? start_date_str.trim() : todayIso
+    const rawStartInput = start_date_str.trim() ? start_date_str.trim() : todayIso
     const durationMonths = Number(plan.duration_months || 1)
 
     const {
@@ -226,7 +245,6 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
         paymentStatus = 'unpaid'
     }
 
-    // Insert Member
     const { data: member, error: memberError } = await supabase
         .from('members')
         .insert({
@@ -243,10 +261,13 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
 
     if (memberError || !member) {
         console.error("Error adding member:", memberError)
+        const avatarPath = extractAvatarStoragePath(photo_url)
+        if (avatarPath) {
+            await supabase.storage.from('member-photos').remove([avatarPath])
+        }
         throw new Error("Failed to create member")
     }
 
-    // Insert Subscription
     const { data: subscription, error: subError } = await supabase
         .from('subscriptions')
         .insert({
@@ -257,7 +278,7 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
             end_date: endDateIso,
             total_amount: finalTotal,
             amount_paid: amountPaid,
-            discount: discount,
+            discount,
             due_amount: dueAmount,
             payment_status: paymentStatus,
             payment_method: paymentMethod,
@@ -268,11 +289,16 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
 
     if (subError || !subscription) {
         console.error("Error creating subscription:", subError)
-        await supabase.from('members').delete().eq('id', member.id).eq('gym_id', gymRow.id)
+        const avatarPath = extractAvatarStoragePath(photo_url)
+        await Promise.all([
+            supabase.from('members').delete().eq('id', member.id).eq('gym_id', gymRow.id),
+            avatarPath ? supabase.storage.from('member-photos').remove([avatarPath]) : Promise.resolve(),
+        ])
         throw new Error("Failed to create subscription")
     }
 
     let createdPaymentId: string | null = null
+    const collectedByStaffId = role === 'trainer' ? staffId : null
 
     if (amountPaid > 0) {
         const { data: paymentRow, error: paymentError } = await supabase
@@ -284,15 +310,16 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
                 amount_paid: amountPaid,
                 payment_type: 'registration',
                 payment_method: paymentMethod,
+                collected_by_staff_id: collectedByStaffId,
             })
             .select('id')
             .single()
 
-        if (paymentError) {
-            console.error("Payment Log Error:", paymentError)
-        } else {
-            createdPaymentId = paymentRow?.id || null
+        if (paymentError || !paymentRow) {
+            console.error("Registration Payment Log Error:", paymentError)
+            throw new Error(paymentError?.message || "Failed to log registration payment")
         }
+            createdPaymentId = paymentRow.id
     }
 
     let receipt: PostPaymentReceiptData | null = null
@@ -339,7 +366,7 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
         }
     }
 
-    revalidatePath('/dashboard/members')
+    revalidateMemberAndDashboard()
 
     return {
         success: true,
@@ -350,11 +377,12 @@ export async function addMember(formData: FormData): Promise<AddMemberResult> {
 
 export async function getMembers() {
     try {
-        const { supabase, gym } = await requireAuthedGymContext()
+        const { supabase, gym, role } = await requireAuthedGymContext()
+        const isOwner = role === 'owner'
 
         const { data: members, error } = await supabase
             .from('members')
-            .select(`
+            .select(isOwner ? `
                 id,
                 full_name,
                 phone,
@@ -373,17 +401,31 @@ export async function getMembers() {
                     payment_status,
                     status,
                     created_at,
-                    membership_plans (
-                        plan_name,
-                        price,
-                        duration_months
-                    )
+                    membership_plans (plan_name, price, duration_months)
+                )
+            ` : `
+                id,
+                full_name,
+                phone,
+                email,
+                gender,
+                photo_url,
+                status,
+                created_at,
+                subscriptions (
+                    id,
+                    start_date,
+                    end_date,
+                    status,
+                    created_at,
+                    membership_plans (plan_name, duration_months)
                 )
             `)
             .eq('gym_id', gym.id)
             .order('created_at', { ascending: false })
 
         if (error) {
+            console.error('[getMembers query error]:', error)
             return { data: [], error: error.message }
         }
 
@@ -392,21 +434,9 @@ export async function getMembers() {
             start_date?: string | null
         }
 
-        type Member = {
-            id: string
-            full_name: string
-            phone: string
-            email?: string
-            gender?: string
-            photo_url?: string
-            status?: string
-            created_at?: string | null
-            subscriptions?: Subscription[]
-        }
-
         const getSubTime = (sub: Subscription) => new Date(sub.created_at || sub.start_date || 0).getTime()
 
-        const sortedMembers = (members || []).map((member: Member) => {
+        const sortedMembers = (members || []).map((member) => {
             const subscriptions = member.subscriptions ? [...member.subscriptions] : []
             subscriptions.sort((a: Subscription, b: Subscription) => getSubTime(b) - getSubTime(a))
             return { ...member, subscriptions }
@@ -414,15 +444,19 @@ export async function getMembers() {
 
         return { data: sortedMembers, error: null }
     } catch (err: unknown) {
-        return { data: [], error: (err instanceof Error ? err.message : "Gym not found") }
+        const message = err instanceof Error ? err.message : "Gym not found"
+        console.error('[getMembers catch error]:', message)
+        return { data: [], error: message }
     }
 }
 
 export async function deleteMembers(memberId: string) {
-    const { supabase, gym } = await requireAuthedGymContext()
+    const { supabase, gym, role } = await requireAuthedGymContext()
+    if (role !== 'owner') {
+        throw new Error("Only gym owners can delete members")
+    }
     const gymId = gym.id
 
-    // Fetch member photo_url and verify gym ownership
     const { data: member } = await supabase
         .from('members')
         .select('photo_url, gym_id')
@@ -434,17 +468,11 @@ export async function deleteMembers(memberId: string) {
         throw new Error("Member not found")
     }
 
-    const storagePath =
-        member.photo_url && member.photo_url.includes('/member-photos/')
-            ? member.photo_url.split('/member-photos/')[1]?.split('?')[0]
-            : null
-
-    // Remove avatar from storage if present (subscriptions, payments, attendance, health logs cascade automatically)
+    const storagePath = extractAvatarStoragePath(member.photo_url)
     if (storagePath) {
         await supabase.storage.from('member-photos').remove([storagePath])
     }
 
-    // Delete member (cascades related subscriptions, payments, attendance, and health logs)
     const { error: memberError } = await supabase
         .from('members')
         .delete()
@@ -453,20 +481,20 @@ export async function deleteMembers(memberId: string) {
 
     if (memberError) throw new Error("Failed to delete member")
 
-    revalidatePath('/dashboard/members')
+    revalidateMemberAndDashboard()
 }
 
 export async function renewMemberSubscription(formData: FormData) {
-    const { supabase, gym: gymRow } = await requireAuthedGymContext()
+    const { supabase, gym: gymRow, role, staffId } = await requireAuthedGymContext()
 
-    const memberId = formData.get('member_id') as string
-    const planId = formData.get('plan_id') as string
-    const startDate = formData.get('start_date') as string
+    const memberId = String(formData.get('member_id') || '')
+    const planId = String(formData.get('plan_id') || '')
+    const startDate = String(formData.get('start_date') || '')
     const durationMonths = Number(formData.get('duration_months') || 1)
-    const totalAmount = Number(formData.get('total_amount'))
-    const discount = Number(formData.get('discount') || 0)
-    const amountPaid = Number(formData.get('amount_paid'))
-    const paymentMethod = (formData.get('payment_method') as string || 'upi').toLowerCase()
+    const totalAmount = Math.max(0, Number(formData.get('total_amount') || 0))
+    const discount = Math.max(0, Number(formData.get('discount') || 0))
+    const amountPaid = Math.max(0, Number(formData.get('amount_paid') || 0))
+    const paymentMethod = (String(formData.get('payment_method') || 'upi')).toLowerCase()
 
     const finalPlanPrice = Math.max(0, totalAmount - discount)
     const dueAmount = Math.max(0, finalPlanPrice - amountPaid)
@@ -478,12 +506,12 @@ export async function renewMemberSubscription(formData: FormData) {
         paymentStatus = 'unpaid'
     }
 
-    // Fetch latestSub, member, plan, and receiptSettings in parallel
     const [{ data: latestSub }, { data: member }, { data: plan }, receiptSettingsRes] = await Promise.all([
         supabase
             .from('subscriptions')
             .select('end_date')
             .eq('member_id', memberId)
+            .eq('gym_id', gymRow.id)
             .order('end_date', { ascending: false })
             .limit(1)
             .maybeSingle(),
@@ -491,11 +519,13 @@ export async function renewMemberSubscription(formData: FormData) {
             .from('members')
             .select('full_name, phone, email')
             .eq('id', memberId)
+            .eq('gym_id', gymRow.id)
             .single(),
         supabase
             .from('membership_plans')
             .select('plan_name, price, duration_months')
             .eq('id', planId)
+            .eq('gym_id', gymRow.id)
             .single(),
         Boolean(gymRow.is_onboarded)
             ? supabase.from('receipt_settings').select('*').eq('gym_id', gymRow.id).maybeSingle()
@@ -519,13 +549,29 @@ export async function renewMemberSubscription(formData: FormData) {
         endDateDDMMYYYY,
     } = calculateSubscriptionDatesDDMMYYYY(effectiveStartDate, effectiveMonths)
 
-    // Expire old active sub and insert new sub
     await supabase
         .from('subscriptions')
         .update({ status: 'expired' })
         .eq('member_id', memberId)
         .eq('gym_id', gymRow.id)
         .eq('status', 'active')
+
+    const { data: previousActiveSubs } = await supabase
+        .from('subscriptions')
+        .select('id')
+        .eq('member_id', memberId)
+        .eq('gym_id', gymRow.id)
+        .eq('status', 'active')
+
+    const previousActiveSubIds = (previousActiveSubs || []).map(s => s.id)
+
+    if (previousActiveSubIds.length > 0) {
+        await supabase
+            .from('subscriptions')
+            .update({ status: 'expired' })
+            .in('id', previousActiveSubIds)
+            .eq('gym_id', gymRow.id)
+    }
 
     const { data: subscription, error: subError } = await supabase
         .from('subscriptions')
@@ -546,9 +592,19 @@ export async function renewMemberSubscription(formData: FormData) {
         .select("id")
         .single()
 
-    if (subError || !subscription) throw new Error("Failed to renew subscription")
+    if (subError || !subscription) {
+        if (previousActiveSubIds.length > 0) {
+            await supabase
+                .from('subscriptions')
+                .update({ status: 'active' })
+                .in('id', previousActiveSubIds)
+                .eq('gym_id', gymRow.id)
+        }
+        throw new Error("Failed to renew subscription")
+    }
 
     let createdPaymentId: string | null = null
+    const collectedByStaffId = role === 'trainer' ? staffId : null
 
     if (amountPaid > 0) {
         const { data: paymentRow, error: paymentError } = await supabase
@@ -560,13 +616,37 @@ export async function renewMemberSubscription(formData: FormData) {
                 amount_paid: amountPaid,
                 payment_type: 'renewal',
                 payment_method: paymentMethod,
+                collected_by_staff_id: collectedByStaffId,
             })
             .select('id')
             .single()
 
-        if (!paymentError) {
-            createdPaymentId = paymentRow?.id || null
+        if (paymentError || !paymentRow) {
+            const { error: deleteSubError } = await supabase
+                .from('subscriptions')
+                .delete()
+                .eq('id', subscription.id)
+                .eq('gym_id', gymRow.id)
+
+            if (deleteSubError) {
+                console.error("Failed to rollback new subsctiption:", deleteSubError)
+            }
+
+            if (previousActiveSubIds.length > 0) {
+                const { error: restoreSubError } = await supabase
+                    .from('subscriptions')
+                    .update({ status: 'active' })
+                    .in('id', previousActiveSubIds)
+                    .eq('gym_id', gymRow.id)
+                if (restoreSubError) {
+                    console.error("Failed to restore previous active subscriptions:", restoreSubError)
+                }
+            }
+
+            console.error("Renewal Payment Log Error:", paymentError)
+            throw new Error(paymentError?.message || "Failed to log renewal payment")
         }
+        createdPaymentId = paymentRow?.id || null
     }
 
     let receipt: PostPaymentReceiptData | null = null
@@ -616,30 +696,31 @@ export async function renewMemberSubscription(formData: FormData) {
         }
     }
 
-    revalidatePath('/dashboard/members')
+    revalidateAllBillingViews()
 
     return { success: true, receipt }
 }
 
 export async function clearMemberDue(formData: FormData) {
-    const { supabase, gym: gymRow } = await requireAuthedGymContext()
+    const { supabase, gym: gymRow, role, staffId } = await requireAuthedGymContext()
 
-    const subscriptionId = formData.get('subscription_id') as string
-    const memberId = formData.get('member_id') as string
-    const amountPaying = Number(formData.get('amount_paid') || 0)
-    const paymentMethod = ((formData.get('payment_method') as string) || 'upi').toLowerCase()
+    const subscriptionId = String(formData.get('subscription_id') || '')
+    const memberId = String(formData.get('member_id') || '')
+    const amountPaying = Math.max(0, Number(formData.get('amount_paid') || 0))
+    const paymentMethod = (String(formData.get('payment_method') || 'upi')).toLowerCase()
 
-    // Fetch subscription, member, and receiptSettings in parallel
     const [{ data: sub }, { data: member }, receiptSettingsRes] = await Promise.all([
         supabase
             .from('subscriptions')
             .select('id, end_date, due_amount, amount_paid, membership_plans(plan_name)')
             .eq('id', subscriptionId)
+            .eq('gym_id', gymRow.id)
             .single(),
         supabase
             .from('members')
             .select('full_name, phone, email')
             .eq('id', memberId)
+            .eq('gym_id', gymRow.id)
             .single(),
         Boolean(gymRow.is_onboarded)
             ? supabase.from('receipt_settings').select('*').eq('gym_id', gymRow.id).maybeSingle()
@@ -651,7 +732,7 @@ export async function clearMemberDue(formData: FormData) {
     const currentDue = Number(sub.due_amount || 0)
     const currentPaid = Number(sub.amount_paid || 0)
 
-    const payAmount = amountPaying > 0 ? amountPaying : currentDue
+    const payAmount = amountPaying > 0 ? Math.min(amountPaying, currentDue) : currentDue
     const newDue = Math.max(0, currentDue - payAmount)
     const newPaid = currentPaid + payAmount
     const newPaymentStatus = newDue === 0 ? 'paid' : 'partial'
@@ -665,8 +746,10 @@ export async function clearMemberDue(formData: FormData) {
             payment_method: paymentMethod,
         })
         .eq('id', subscriptionId)
+        .eq('gym_id', gymRow.id)
 
     let createdPaymentId: string | null = null
+    const collectedByStaffId = role === 'trainer' ? staffId : null
 
     if (payAmount > 0) {
         const { data: paymentRow, error: paymentError } = await supabase
@@ -678,13 +761,16 @@ export async function clearMemberDue(formData: FormData) {
                 amount_paid: payAmount,
                 payment_type: 'due_clear',
                 payment_method: paymentMethod,
+                collected_by_staff_id: collectedByStaffId,
             })
             .select('id')
             .single()
 
-        if (!paymentError) {
-            createdPaymentId = paymentRow?.id || null
+        if (paymentError || !paymentRow) {
+            console.error("Due Clearance Payment Log Error:", paymentError)
+            throw new Error(paymentError?.message || "Failed to log due clearance payment")
         }
+        createdPaymentId = paymentRow?.id || null
     }
 
     const todayIso = getLocalTodayIso()
@@ -717,7 +803,7 @@ export async function clearMemberDue(formData: FormData) {
             receiptNumber,
             receiptDate: formatIsoToDDMMYYYY(todayIso),
             paymentMode: paymentMethod.toUpperCase(),
-            validUntil: sub.end_date ? formatIsoToDDMMYYYY(sub.end_date) : undefined,
+            validUntil: sub.end_date ? formatIsoToDDMMYYYY(sub.end_date.slice(0, 10)) : undefined,
             memberName: member?.full_name || 'Member',
             memberPhone: member?.phone || undefined,
             memberEmail: member?.email || undefined,
@@ -736,23 +822,23 @@ export async function clearMemberDue(formData: FormData) {
         }
     }
 
-    revalidatePath('/dashboard/members')
+    revalidateAllBillingViews()
     return { success: true, receipt }
 }
 
 export async function updateMember(memberId: string, formData: FormData) {
     const { supabase, gym: gymRow } = await requireAuthedGymContext()
 
-    const fullName = formData.get('full_name') as string
-    const phone = formData.get('phone') as string
+    const fullName = String(formData.get('full_name') || '').trim()
+    const phone = String(formData.get('phone') || '').trim()
 
     const { error } = await supabase
         .from('members')
-        .update({ full_name: fullName, phone: phone })
+        .update({ full_name: fullName, phone })
         .eq('id', memberId)
         .eq('gym_id', gymRow.id)
 
     if (error) throw new Error(error.message)
 
-    revalidatePath('/dashboard/members')
+    revalidateMemberOnly()
 }

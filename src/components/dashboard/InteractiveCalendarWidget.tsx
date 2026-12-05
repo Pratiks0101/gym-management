@@ -23,7 +23,7 @@ type PaymentRecord = {
 }
 
 
-export function InteractiveCalendarWidget({ gymId }: { gymId: string }) {
+export function InteractiveCalendarWidget({ gymId, isOwner = false }: { gymId: string, isOwner?: boolean }) {
     const mounted = useSyncExternalStore(
         () => () => {},
         () => true,
@@ -53,23 +53,26 @@ export function InteractiveCalendarWidget({ gymId }: { gymId: string }) {
 
             try {
                 // 1. Fetch Attendance (With fallback join handling)
-                const [ attData, payData ] = await Promise.all([
-                    supabase
+                // const [ attData, payData ] = await Promise.all([
+                const attendancePromise = supabase
                         .from('attendance')
                         .select('id, check_in_time, member_id, members(full_name)')
                         .eq('gym_id', gymId)
                         .gte('check_in_time', startOfDay)
                         .lte('check_in_time', endOfDay)
-                        .order('check_in_time', { ascending: false }),
+                        .order('check_in_time', { ascending: false })
 
-                    supabase
+                const paymentsPromise = isOwner 
+                    ? supabase
                         .from('payments')
                         .select('id, amount_paid, payment_method, created_at, member_id, members(full_name)')
                         .eq('gym_id', gymId)
                         .gte('created_at', startOfDay)
                         .lte('created_at', endOfDay)
                         .order('created_at', { ascending: false })
-                    ])
+                    : Promise.resolve({ data: [] })
+
+                const [attData, payData] = await Promise.all([attendancePromise, paymentsPromise])
 
                     const fetchedAtt: AttendanceRecord[] = (attData.data ?? []).map((record) => ({
                         ...record,
@@ -103,7 +106,7 @@ export function InteractiveCalendarWidget({ gymId }: { gymId: string }) {
             return () => {
                 supabase.removeChannel(channel)
             }
-    }, [selectedDate, gymId])
+    }, [selectedDate, gymId, isOwner])
 
     const handleDateSelect = (date: Date | undefined) => {
         if(!date) return
@@ -120,7 +123,7 @@ export function InteractiveCalendarWidget({ gymId }: { gymId: string }) {
         )
     }
 
-    const totalCollected = payments.reduce((sum, p) => sum + Number(p.amount_paid || 0), 0)
+    const totalCollected = isOwner ? payments.reduce((sum, p) => sum + Number(p.amount_paid || 0), 0) : 0
     const isFetching = loading || isPending
 
     return (
@@ -150,7 +153,9 @@ export function InteractiveCalendarWidget({ gymId }: { gymId: string }) {
                         Snapshot for {format(selectedDate, 'PPP')}
                     </p>
                     <p className="text-[11px] text-emerald-600 dark:text-emerald-400 font-medium mt-0.5">
-                        {attendances.length} Check-ins • ₹{totalCollected.toLocaleString('en-IN')} Revenue
+                        {isOwner 
+                            ? `${attendances.length} Check-ins • ₹${totalCollected.toLocaleString('en-IN')} Revenue` 
+                            : `${attendances.length} Check-ins`}
                     </p>
                 </div>
             </div>
@@ -184,33 +189,35 @@ export function InteractiveCalendarWidget({ gymId }: { gymId: string }) {
                         )}
                     </div>
 
-                    {/* Payments Received List */}
-                    <div>
-                        <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
-                            <IndianRupee className="w-3.5 h-3.5 text-emerald-500" /> Payments Received ({payments.length})
-                        </h4>
-                        {payments.length === 0 ? (
-                            <p className="text-xs text-slate-400 italic py-2">No payments collected on this date.</p>
-                        ) : (
-                            <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
-                                {payments.map((p) => (
-                                    <div key={p.id} className="p-2 bg-slate-50 dark:bg-slate-800/50 rounded-lg text-xs flex items-center justify-between">
-                                        <div>
-                                            <p className="font-semibold text-slate-800 dark:text-slate-200">
-                                                {p.members?.full_name || 'Member'}
-                                            </p>
-                                            <p className="text-[10px] text-slate-400 font-medium uppercase">
-                                                {p.payment_method || 'UPI'}
-                                            </p>
+                    {/* Owner-only Payments Received List */}
+                    {isOwner && (
+                        <div>
+                            <h4 className="text-xs font-bold text-slate-500 dark:text-slate-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
+                                <IndianRupee className="w-3.5 h-3.5 text-emerald-500" /> Payments Received ({payments.length})
+                            </h4>
+                            {payments.length === 0 ? (
+                                <p className="text-xs text-slate-400 italic py-2">No payments collected on this date.</p>
+                            ) : (
+                                <div className="space-y-1.5 max-h-40 overflow-y-auto pr-1">
+                                    {payments.map((p) => (
+                                        <div key={p.id} className="p-2 bg-slate-50 dark:bg-slate-800/50 rounded-lg text-xs flex items-center justify-between">
+                                            <div>
+                                                <p className="font-semibold text-slate-800 dark:text-slate-200">
+                                                    {p.members?.full_name || 'Member'}
+                                                </p>
+                                                <p className="text-[10px] text-slate-400 font-medium uppercase">
+                                                    {p.payment_method || 'UPI'}
+                                                </p>
+                                            </div>
+                                            <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                                                +₹{Number(p.amount_paid || 0).toLocaleString('en-IN')}
+                                            </span>
                                         </div>
-                                        <span className="font-bold text-emerald-600 dark:text-emerald-400">
-                                            +₹{Number(p.amount_paid || 0).toLocaleString('en-IN')}
-                                        </span>
-                                    </div>
-                                ))}
-                            </div>
-                        )}
-                    </div>
+                                    ))}
+                                </div>
+                            )}
+                        </div>
+                    )}
                 </div>
             )}
         </div>

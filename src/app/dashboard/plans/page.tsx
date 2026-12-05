@@ -1,13 +1,20 @@
-import { 
-    getMembershipPlans, 
+import {
+    getMembershipPlans,
     togglePlanStatus
 } from "@/app/actions/plans";
+import { getAuthGymContext } from "@/lib/supabase/auth-context";
+import { redirect } from "next/navigation";
 import { DeletePlanButton } from "@/components/DeletePlanButton";
 import { AddPlanForm } from "@/components/AddPlanForm";
 
 export default async function PlansPage() {
-    const result = await getMembershipPlans()
-    const plans = result?.data || []
+    const { user, gym, role } = await getAuthGymContext();
+    if (!user) redirect('/login');
+    if (!gym || !role) redirect('/access-pending');
+
+    const isOwner = role === 'owner';
+    const result = await getMembershipPlans();
+    const plans = result?.data || [];
 
     return (
         <div className="p-6 space-y-8 max-w-6xl mx-auto">
@@ -16,35 +23,38 @@ export default async function PlansPage() {
                 <p className="text-slate-500 dark:text-slate-400 text-sm mt-1">
                     Manage pricing packages and subscription durations for your gym.
                 </p>
-            </div>  
+            </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-                {/* Form Section */}
-                <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm h-fit">
-                    <h2 className="text-lg font-semibold mb-4 text-slate-900 dark:text-white">Add new plan</h2>
-                    
-                    {/* Using the AddPlanForm component with loading state */}
-                    <AddPlanForm />
-                </div>
+            <div className={`grid grid-cols-1 ${isOwner ? 'lg:grid-cols-3' : ''} gap-8`}>
+                {isOwner && (
+                    <div className="bg-white dark:bg-slate-900 p-6 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm h-fit">
+                        <h2 className="text-lg font-semibold mb-4 text-slate-900 dark:text-white">Add new plan</h2>
+                        <AddPlanForm />
+                    </div>
+                )}
 
-                {/* Plans List Section */}
-                <div className="lg:col-span-2">
-                    <h2 className="text-lg font-semibold mb-4 text-slate-900 dark:text-white">Active Plans</h2>
+                <div className={isOwner ? "lg:col-span-2" : "w-full"}>
+                    <h2 className="text-lg font-semibold mb-4 text-slate-900 dark:text-white">
+                        {isOwner ? "Membership Plans" : "Active Plans"}
+                    </h2>
 
                     {plans.length === 0 ? (
                         <div className="border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-8 text-center bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400">
-                            No Plans created yet. Add your first membership plan using the form!
+                            No Plans created yet.{isOwner ? " Add your first membership plan using the form!" : ""}
                         </div>
                     ) : (
                         <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                             {plans.map((plan) => {
-                                const isActive = plan.is_active ?? true
+                                const isActive = plan.is_active ?? true;
+                                if (!isOwner && !isActive) return null;
+
                                 const handleToggle = async () => {
                                     'use server'
-                                    await togglePlanStatus(plan.id, isActive)
-                                }
+                                    await togglePlanStatus(plan.id, isActive);
+                                };
+
                                 return (
-                                    <div 
+                                    <div
                                         key={plan.id}
                                         className={`bg-white dark:bg-slate-900 p-5 rounded-xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 transition-all ${
                                             !isActive ? 'opacity-60 bg-slate-50 dark:bg-slate-900/40' : ''
@@ -69,30 +79,31 @@ export default async function PlansPage() {
                                             </span>
                                         </div>
 
-                                        <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800 text-xs gap-2">
+                                        {isOwner && (
+                                            <div className="flex items-center justify-between pt-3 border-t border-slate-100 dark:border-slate-800 text-xs gap-2">
+                                                <form action={handleToggle}>
+                                                    <button
+                                                        type="submit"
+                                                        className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
+                                                            isActive
+                                                                ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/80 border border-amber-200/60 dark:border-amber-900/50'
+                                                                : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/80 border border-emerald-200/60 dark:border-emerald-900/50'
+                                                        }`}
+                                                    >
+                                                        {isActive ? 'Mark Inactive' : 'Mark Active'}
+                                                    </button>
+                                                </form>
 
-                                            <form action={handleToggle}>
-                                                <button
-                                                    type="submit"
-                                                    className={`px-3 py-1.5 rounded-md font-medium transition-colors cursor-pointer ${
-                                                        isActive 
-                                                            ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-400 hover:bg-amber-100 dark:hover:bg-amber-900/80 border border-amber-200/60 dark:border-amber-900/50'
-                                                            : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-400 hover:bg-emerald-100 dark:hover:bg-emerald-900/80 border border-emerald-200/60 dark:border-emerald-900/50'
-                                                    }`}
-                                                >
-                                                    {isActive ? 'Mark Inactive' : 'Mark Active'}
-                                                </button>
-                                            </form>
-
-                                            <DeletePlanButton planId={plan.id} planName={plan.plan_name} />
-                                        </div>
+                                                <DeletePlanButton planId={plan.id} planName={plan.plan_name} />
+                                            </div>
+                                        )}
                                     </div>
-                                )
+                                );
                             })}
                         </div>
                     )}
                 </div>
             </div>
         </div>
-    )
+    );
 }

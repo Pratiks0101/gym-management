@@ -1,23 +1,15 @@
-import { createClient } from "@/lib/supabase/server"
+import { getAuthGymContext } from "@/lib/supabase/auth-context"
+import { getLocalTodayIso } from "@/lib/dates"
 import { AttendanceClientView } from "@/components/AttendanceClientView"
 import { redirect } from "next/navigation"
 
 export default async function AttendancePage() {
-    const supabase = await createClient()
-
-    const { data: { user } } = await supabase.auth.getUser()
+    const { supabase, user, gym, role } = await getAuthGymContext()
     if (!user) redirect('/login')
-
-    const { data: gym } = await supabase
-        .from('gyms')
-        .select('id')
-        .eq('owner_id', user.id)
-        .maybeSingle()
-
-    if (!gym) return <div className="p-6 text-slate-500">No gym found for this account.</div>
-
-    const startOfDay = new Date()
-    startOfDay.setHours(0, 0, 0, 0)
+    if (!gym || !role) redirect('/access-pending')
+    
+    const todayStr = getLocalTodayIso()
+    const startOfDayIso = new Date(`${todayStr}T00:00:00+05:30`).toISOString()
 
     // Parallel fetch: Members, Today's Check-ins, AND Initial Recent Logs directly on server
     const [membersRes, attendanceRes, recentLogsRes] = await Promise.all([
@@ -30,12 +22,12 @@ export default async function AttendancePage() {
             .from('attendance')
             .select('member_id')
             .eq('gym_id', gym.id)
-            .gte('check_in_time', startOfDay.toISOString()),
+            .gte('check_in_time', startOfDayIso),
         supabase
             .from('attendance')
             .select('id, check_in_time, members(full_name, phone)')
             .eq('gym_id', gym.id)
-            .gte('check_in_time', startOfDay.toISOString())
+            .gte('check_in_time', startOfDayIso)
             .order('check_in_time', { ascending: false })
             .limit(10)
     ])

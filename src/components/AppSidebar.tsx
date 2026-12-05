@@ -1,6 +1,7 @@
 'use client'
 
 import Link from "next/link"
+import { GymUserRole } from "@/lib/supabase/auth-context"
 import Image from "next/image"
 import { usePathname } from "next/navigation"
 import { 
@@ -11,6 +12,7 @@ import {
     Dumbbell,
     Receipt,
     IndianRupee,
+    UserCog,
 } from "lucide-react"
 
 import {
@@ -37,24 +39,31 @@ type PreviewTarget = {
 type AppSidebarProps = {
     gymName: string
     userEmail?: string
+    role: GymUserRole
+    staffName?: string | null
     logoUrl?: string | null
     onPreviewImage?: (target: PreviewTarget) => void
 }
+const ALL_NAV_ITEMS = [
+        { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, ownerOnly: false },
+        { label: "Members", href: "/dashboard/members", icon: Users, ownerOnly: false },
+        { label: "Payments", href: "/dashboard/payments", icon: IndianRupee, ownerOnly: true },
+        { label: "Plans", href: "/dashboard/plans", icon: CreditCard, ownerOnly: true },
+        { label: "Attendance", href: "/dashboard/attendance", icon: QrCode, ownerOnly: false },
+        { label: "Staff", href: "/dashboard/staff", icon: UserCog, ownerOnly: true },
+        { label: "Receipt Settings", href: "/dashboard/receipt-settings", icon: Receipt, ownerOnly: true }
+    ]
 
-export function AppSidebar({ gymName, userEmail, logoUrl, onPreviewImage }: AppSidebarProps) {
+export function AppSidebar({ gymName, userEmail, logoUrl, onPreviewImage, role, staffName }: AppSidebarProps) {
     const pathname = usePathname()
     const { setOpenMobile } = useSidebar()
 
-    const navItems = [
-        { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-        { label: "Members", href: "/dashboard/members", icon: Users },
-        { label: "Payments", href: "/dashboard/payments", icon: IndianRupee },
-        { label: "Plans", href: "/dashboard/plans", icon: CreditCard },
-        { label: "Attendance", href: "/dashboard/attendance", icon: QrCode },
-        { label: "Receipt Settings", href: "/dashboard/receipt-settings", icon: Receipt }
-    ]
+    const navItems = ALL_NAV_ITEMS.filter(
+        (item) => role === 'owner' || !item.ownerOnly
+    )
 
     const initials = getInitials(gymName)
+    const roleLabel = role === 'owner' ? 'Owner' : staffName || 'Trainer'
 
     const handleLogoClick = (e: React.MouseEvent<HTMLDivElement>) => {
         if(!logoUrl || !onPreviewImage) return
@@ -63,7 +72,7 @@ export function AppSidebar({ gymName, userEmail, logoUrl, onPreviewImage }: AppS
         onPreviewImage({
             url: logoUrl,
             title: `${gymName} Logo`,
-            subtitle: userEmail || "Gym Owner",
+            subtitle: userEmail || roleLabel,
         })
     }
 
@@ -155,10 +164,10 @@ export function AppSidebar({ gymName, userEmail, logoUrl, onPreviewImage }: AppS
                         </div>
                         <div className="grid flex-1 text-left text-xs leading-tight truncate">
                             <span className="truncate font-bold text-slate-900 dark:text-white">
-                                Owner
+                                {roleLabel}
                             </span>
                             <span className="truncate text-[11px] text-slate-500 dark:text-slate-400">
-                                {userEmail || "owner@gym.com"}
+                                {userEmail || (role === 'owner' ? 'owner@gym.com' : 'trainer@gym.com')}
                             </span>
                         </div>
                     </div>

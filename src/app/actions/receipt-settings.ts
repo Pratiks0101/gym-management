@@ -1,7 +1,8 @@
 'use server'
 
 import { revalidatePath } from 'next/cache'
-import { createClient } from '@/lib/supabase/server'
+import { getAuthGymContext } from '@/lib/supabase/auth-context'
+import { getLocalTodayIso } from '@/lib/dates'
 
 export type ReceiptSettingsData = {
     gym_id: string
@@ -39,8 +40,8 @@ function normalizePrefix(rawPrefix: string): string {
         .replace(/^-+|-+$/g, '')
         .slice(0, 15)
 
-        if(!cleaned) return "RCP-"
-        return `${cleaned}-`
+    if (!cleaned) return "RCP-"
+    return `${cleaned}-`
 }
 
 function normalizeGst(rawGst?: string | null): string | null {
@@ -55,7 +56,7 @@ function normalizeGst(rawGst?: string | null): string | null {
 function sanitizeLogoUrl(rawUrl?: string | null, fallbackUrl?: string | null): string | null {
     const candidate = rawUrl === undefined ? fallbackUrl : rawUrl
     if (!candidate) return null
-    
+
     const trimmed = candidate.trim()
     if (!trimmed) return null
 
@@ -70,35 +71,37 @@ function sanitizeLogoUrl(rawUrl?: string | null, fallbackUrl?: string | null): s
     }
 }
 
+async function requireOwnerReceiptContext(requestedGymId?: string) {
+    const { supabase, user, gym, role } = await getAuthGymContext()
+    if (!user) {
+        return { error: 'User not authenticated' as const }
+    }
+    if (!gym) {
+        return { error: 'Gym not found' as const }
+    }
+    if (role !== 'owner') {
+        return { error: 'Unauthorized: Only gym owners can manage receipt settings' as const }
+    }
+    if (requestedGymId && requestedGymId !== gym.id) {
+        return { error: 'Gym not found or you do not have permission to access it' as const }
+    }
+    return {
+        supabase,
+        gym,
+        isOwner: true as const,
+    }
+}
+
 export async function getReceiptSettings(): Promise<{
     data: ReceiptSettingsData | null
     error?: string
 }> {
-    const supabase = await createClient()
-    const { 
-        data: { user },
-    } = await supabase.auth.getUser()
-    
-    if (!user) {
-        return { data: null, error: 'User not authenticated' }
+    const ctx = await requireOwnerReceiptContext()
+    if ('error' in ctx) {
+        return { data: null, error: ctx.error }
     }
 
-    const { data: gym, error: gymError } = await supabase
-        .from('gyms')
-        .select('id, name, logo_url, is_onboarded')
-        .eq('owner_id', user.id)
-        .order('created_at', { ascending: false })
-        .limit(1)
-        .maybeSingle()
-        
-    if (gymError) {
-        console.error("getReceiptSettings gymError:", gymError)
-        return { data: null, error: 'Failed to fetch gym data' }
-    }
-
-    if (!gym) {
-        return { data: null, error: 'Gym not found' }
-    }
+    const { supabase, gym } = ctx
 
     const { data: existing, error: settingsError } = await supabase
         .from('receipt_settings')
@@ -123,7 +126,7 @@ export async function getReceiptSettings(): Promise<{
                 show_logo: existing.show_logo,
                 address: existing.address ?? "",
                 phone: existing.phone ?? "",
-                gst_number: (normalizeGst(existing.gst_number) ?? null),
+                gst_number: normalizeGst(existing.gst_number) ?? null,
                 receipt_prefix: normalizePrefix(existing.receipt_prefix || "RCP-"),
                 footer_note: existing.footer_note ?? DEFAULT_FOOTER_NOTE,
             },
@@ -155,7 +158,7 @@ export async function saveReceiptSettings(input: SaveReceiptSettingsInput): Prom
 }> {
     const trimmedName = input.gym_name.trim()
     if (!trimmedName) {
-        return { success: false, error: 'Gym name cannot be empty'}
+        return { success: false, error: 'Gym name cannot be empty' }
     }
 
     if (trimmedName.length > 120) {
@@ -167,34 +170,19 @@ export async function saveReceiptSettings(input: SaveReceiptSettingsInput): Prom
         return { success: false, error: 'Please enter a valid 15 character GST number or leave it empty' }
     }
 
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
-    if (!user) {
-        return { success: false, error: 'User not authenticated' }
+    const ctx = await requireOwnerReceiptContext(input.gym_id)
+    if ('error' in ctx) {
+        return { success: false, error: ctx.error }
     }
 
-    const { data: gym, error: gymError } = await supabase
-        .from('gyms')
-        .select('id, logo_url, is_onboarded')
-        .eq('id', input.gym_id)
-        .eq('owner_id', user.id)
-        .maybeSingle()
-
-    if (gymError) {
-        console.error("saveReceiptSettings gymError:", gymError)
-        return { success: false, error: 'Unable to verify gym ownership' }
-}
-
-    if (!gym) {
-        return { success: false, error: 'Gym not found or you do not have permission to access it' }
-    }
+    const { supabase, gym } = ctx
 
     const normalizedPrefix = normalizePrefix(input.receipt_prefix)
     const resolvedLogoUrl = sanitizeLogoUrl(input.logo_url, gym.logo_url ?? null)
     const trimmedAddress = input.address.trim().slice(0, 300)
     const trimmedPhone = input.phone.trim().slice(0, 30)
     const trimmedFooter = input.footer_note.trim().slice(0, 200) || DEFAULT_FOOTER_NOTE
+    const todayIso = getLocalTodayIso()
 
     const payload = {
         gym_id: gym.id,
@@ -203,10 +191,10 @@ export async function saveReceiptSettings(input: SaveReceiptSettingsInput): Prom
         show_logo: Boolean(input.show_logo && resolvedLogoUrl),
         address: trimmedAddress,
         phone: trimmedPhone,
-        gst_number: normalizeGst(input.gst_number),
+        gst_number: normalizedGst,
         receipt_prefix: normalizedPrefix,
         footer_note: trimmedFooter,
-        updated_at: new Date().toISOString()
+        updated_at: `${todayIso}T00:00:00.000Z`,
     }
 
     const { data: saved, error: saveError } = await supabase
@@ -222,7 +210,7 @@ export async function saveReceiptSettings(input: SaveReceiptSettingsInput): Prom
 
     revalidatePath('/dashboard/receipt-settings')
     revalidatePath('/dashboard/payments')
-    return { 
+    return {
         success: true,
         data: {
             gym_id: saved.gym_id,
@@ -235,7 +223,7 @@ export async function saveReceiptSettings(input: SaveReceiptSettingsInput): Prom
             gst_number: saved.gst_number ?? null,
             receipt_prefix: saved.receipt_prefix,
             footer_note: saved.footer_note,
-        }
+        },
     }
 }
 
@@ -247,35 +235,18 @@ export async function activateGymOnboarding(gymId: string): Promise<{
         return { success: false, error: 'Invalid Gym ID' }
     }
 
-    const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
-
-    if (!user) {
-        return { success: false, error: 'Unauthorized' }
+    const ctx = await requireOwnerReceiptContext(gymId)
+    if ('error' in ctx) {
+        return { success: false, error: ctx.error }
     }
 
-    const { data: gym, error: gymError } = await supabase
-        .from('gyms')
-        .select('id, is_onboarded')
-        .eq('id', gymId)
-        .eq('owner_id', user.id)
-        .maybeSingle()
+    const { supabase, gym } = ctx
 
-    if (gymError) {
-        console.error("activateGymOnboarding gymError:", gymError)
-        return { success: false, error: 'Failed to fetch gym details' }
-    }
-
-    if (!gym) {
-        return { success: false, error: 'Gym not found' }
-    }
-
-    if ( !gym.is_onboarded) {
+    if (!gym.is_onboarded) {
         const { error: updateError } = await supabase
             .from('gyms')
             .update({ is_onboarded: true })
-            .eq('id', gymId)
-            .eq('owner_id', user.id)
+            .eq('id', gym.id)
 
         if (updateError) {
             console.error("activateGymOnboarding updateError:", updateError)

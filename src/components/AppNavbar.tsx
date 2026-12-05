@@ -18,6 +18,7 @@ import { SidebarTrigger, useSidebar } from "@/components/ui/sidebar"
 import Image from "next/image"
 import { LogoutButton } from "./auth/Logout"
 import { GymBrandingManager } from "./shared/GymBrandingManager"
+import { GymUserRole } from "@/lib/supabase/auth-context"
 
 type PreviewTarget = {
     url: string
@@ -27,20 +28,42 @@ type PreviewTarget = {
 
 type NavbarProps = {
     gymName: string
-    ownerEmail: string
+    userEmail: string
+    role: GymUserRole
     logoUrl?: string | null
     bannerUrl?: string | null
     onPreviewImage?: (target: PreviewTarget) => void
 }
 
-export function AppNavbar({ gymName, ownerEmail, logoUrl, bannerUrl, onPreviewImage }: NavbarProps) {
+function GymAvatar({ gymName, logoUrl }: { gymName: string; logoUrl?: string | null }) {
+    const [logoLoadfailed, setLogoLoadfailed] = useState(false)
+
+    return (
+        <Avatar className="w-8 h-8">
+            {logoUrl && !logoLoadfailed ? (
+                <Image
+                    src={logoUrl}
+                    alt={`${gymName} - Logo`}
+                    width={32}
+                    height={32}
+                    onError={() => setLogoLoadfailed(true)}
+                    className="rounded-full object-cover"
+                />
+            ) : (
+                <AvatarFallback className="bg-emerald-600 text-white font-bold text-xs">
+                    {getInitials(gymName)}
+                </AvatarFallback>
+            )}
+        </Avatar>
+    )
+}
+
+export function AppNavbar({ gymName, userEmail, logoUrl, bannerUrl, onPreviewImage, role }: NavbarProps) {
 
     const {open} = useSidebar()
     const [menuOpen, setMenuOpen] = useState(false)
-    const [logoLoadfailed, setLogoLoadfailed] = useState(false)
-    const initials = getInitials(gymName)
     const hasBanner = Boolean(bannerUrl)
-    const showLogoInAvatar = Boolean(logoUrl && !logoLoadfailed)
+    const isOwner = role === 'owner'
 
     return (
         <header 
@@ -65,7 +88,7 @@ export function AppNavbar({ gymName, ownerEmail, logoUrl, bannerUrl, onPreviewIm
                             onPreviewImage?.({
                                 url: bannerUrl,
                                 title: `${gymName} - Banner`,
-                                subtitle: ownerEmail || "Gym Owner",
+                                subtitle: userEmail || (isOwner ? "Gym Owner" : 'Gym Trainer'),
                             })
                         }
                         title="Click to preview banner"
@@ -118,21 +141,7 @@ export function AppNavbar({ gymName, ownerEmail, logoUrl, bannerUrl, onPreviewIm
                                     ? "bg-slate-900/60 hover:bg-slate-900/80 backdrop-blur-sm border border-white/10" 
                                     : "hover:bg-slate-100 dark:hover:bg-slate-800"
                             }`}>
-                                <Avatar className="w-8 h-8">
-                                    {( showLogoInAvatar && logoUrl) ? (
-                                        <Image
-                                            src={logoUrl}
-                                            alt={`${gymName} - Logo`}
-                                            width={32}
-                                            height={32}
-                                            onError={() => setLogoLoadfailed(true)}
-                                            className="rounded-full object-cover"
-                                        />
-                                    ) : (
-                                        <AvatarFallback className="bg-emerald-600 text-white font-bold text-xs">
-                                        {initials}
-                                    </AvatarFallback>)}
-                                </Avatar>
+                                <GymAvatar key={logoUrl ?? ""} gymName={gymName} logoUrl={logoUrl} />
                                 <div className="text-left hidden sm:block">
                                     <p
                                         className={`text-xs font-bold leading-none truncate max-w-35 ${
@@ -146,7 +155,7 @@ export function AppNavbar({ gymName, ownerEmail, logoUrl, bannerUrl, onPreviewIm
                                             hasBanner ? "text-slate-200" : "text-slate-500 dark:text-slate-400"
                                         }`}
                                     >
-                                        {ownerEmail}
+                                        {userEmail}
                                     </p>
                                 </div>
                             </DropdownMenuTrigger>
@@ -156,73 +165,74 @@ export function AppNavbar({ gymName, ownerEmail, logoUrl, bannerUrl, onPreviewIm
                                     <DropdownMenuLabel className="font-normal">
                                         <div className="flex flex-col space-y-1">
                                             <p className="text-sm font-medium leading-none text-slate-900 dark:text-white">{gymName}</p>
-                                            <p className="text-xs text-slate-500 truncate">{ownerEmail}</p>
+                                            <p className="text-xs text-slate-500 truncate">{userEmail}</p>
                                         </div>
                                     </DropdownMenuLabel>
                                 </DropdownMenuGroup>
+                                {isOwner && (
+                                    <>
+                                        <DropdownMenuSeparator />
+                                        
 
-                                <DropdownMenuSeparator />
-
-                                <DropdownMenuGroup>
-                                    <DropdownMenuLabel className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
-                                        Gym Branding
-                                    </DropdownMenuLabel>
-                                    <DropdownMenuItem
-                                        disabled={branding.isBusy}
-                                        onClick={(e) => {
-                                            e.preventDefault();
-                                            console.log("item clicked: openLogoPicker")
-                                            setMenuOpen(false);
-                                            setTimeout(() => branding.openLogoPicker(), 0);
-                                        }}
-                                        className="cursor-pointer"
-                                    >
-                                        <Upload className="w-4 h-4 mr-2" />
-                                        {branding.hasLogo ? "Update Logo" : "Upload Logo"}
-                                    </DropdownMenuItem>
-                                    {branding.hasLogo && (
-                                        <DropdownMenuItem
-                                            disabled={branding.isBusy}
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                setMenuOpen(false);
-                                                void branding.removeLogo();
-                                            }}
-                                            className="cursor-pointer text-rose-600 dark:text-rose-400 focus:text-rose-600 dark:focus:text-rose-400"
-                                        >
-                                            <Trash2 className="w-4 h-4 mr-2" />
-                                            Remove Logo
-                                        </DropdownMenuItem>
-                                    )}
-                                    <DropdownMenuItem
-                                        disabled={branding.isBusy}
-                                        onClick={(e) => {
-                                            e.preventDefault();
-                                            setMenuOpen(false);
-                                            console.log("item clicked: openBannerPicker")
-                                            setTimeout(() => branding.openBannerPicker(), 0);
-                                        }}
-                                        className="cursor-pointer"
-                                    >
-                                        <ImageIcon className="w-4 h-4 mr-2" />
-                                        {branding.hasBanner ? "Update Banner" : "Upload Banner"}
-                                    </DropdownMenuItem>
-                                    {branding.hasBanner && (
-                                        <DropdownMenuItem
-                                            disabled={branding.isBusy}
-                                            onClick={(e) => {
-                                                e.preventDefault();
-                                                setMenuOpen(false);
-                                                void branding.removeBanner();
-                                            }}
-                                            className="cursor-pointer text-rose-600 dark:text-rose-400 focus:text-rose-600 dark:focus:text-rose-400"
-                                        >
-                                            <Trash2 className="w-4 h-4 mr-2" />
-                                            Remove Banner
-                                        </DropdownMenuItem>
-                                    )}
-                                </DropdownMenuGroup>
-
+                                        <DropdownMenuGroup>
+                                            <DropdownMenuLabel className="text-[11px] font-semibold text-slate-500 dark:text-slate-400">
+                                                Gym Branding
+                                            </DropdownMenuLabel>
+                                            <DropdownMenuItem
+                                                disabled={branding.isBusy}
+                                                onClick={(e) => {
+                                                    e.preventDefault();
+                                                    setMenuOpen(false);
+                                                    setTimeout(() => branding.openLogoPicker(), 0);
+                                                }}
+                                                className="cursor-pointer"
+                                            >
+                                                <Upload className="w-4 h-4 mr-2" />
+                                                {branding.hasLogo ? "Update Logo" : "Upload Logo"}
+                                            </DropdownMenuItem>
+                                            {branding.hasLogo && (
+                                                <DropdownMenuItem
+                                                    disabled={branding.isBusy}
+                                                    onClick={(e) => {
+                                                        e.preventDefault();
+                                                        setMenuOpen(false);
+                                                        void branding.removeLogo();
+                                                    }}
+                                                    className="cursor-pointer text-rose-600 dark:text-rose-400 focus:text-rose-600 dark:focus:text-rose-400"
+                                                >
+                                                    <Trash2 className="w-4 h-4 mr-2" />
+                                                    Remove Logo
+                                                </DropdownMenuItem>
+                                            )}
+                                            <DropdownMenuItem
+                                                disabled={branding.isBusy}
+                                                onClick={(e) => {
+                                                    e.preventDefault();
+                                                    setMenuOpen(false);
+                                                    setTimeout(() => branding.openBannerPicker(), 0);
+                                                }}
+                                                className="cursor-pointer"
+                                            >
+                                                <ImageIcon className="w-4 h-4 mr-2" />
+                                                {branding.hasBanner ? "Update Banner" : "Upload Banner"}
+                                            </DropdownMenuItem>
+                                            {branding.hasBanner && (
+                                                <DropdownMenuItem
+                                                    disabled={branding.isBusy}
+                                                    onClick={(e) => {
+                                                        e.preventDefault();
+                                                        setMenuOpen(false);
+                                                        void branding.removeBanner();
+                                                    }}
+                                                    className="cursor-pointer text-rose-600 dark:text-rose-400 focus:text-rose-600 dark:focus:text-rose-400"
+                                                >
+                                                    <Trash2 className="w-4 h-4 mr-2" />
+                                                    Remove Banner
+                                                </DropdownMenuItem>
+                                            )}
+                                        </DropdownMenuGroup>
+                                    </>
+                                )}
                                 <DropdownMenuSeparator />
 
                                 <DropdownMenuGroup>
