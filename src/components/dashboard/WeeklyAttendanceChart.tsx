@@ -3,7 +3,7 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { CalendarDays, Sun, Moon } from 'lucide-react'
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, XAxis, YAxis } from 'recharts'
+import { Bar, BarChart, CartesianGrid, XAxis, YAxis } from 'recharts'
 
 type DayAttendance = {
     day: string
@@ -30,30 +30,31 @@ const defaultWeeklyData: DayAttendance[] = [
 const chartConfig = {
     morning: {
         label: 'Morning (Before 12 PM)',
-        color: '#f59e0b', // Amber / Gold color
+        color: '#f59e0b',
     },
     evening: {
         label: 'Evening (After 12 PM)',
-        color: '#6366f1', // Indigo / Purple color
+        color: '#6366f1',
     },
 }
 
 export function WeeklyAttendanceChart({ data = defaultWeeklyData }: Props) {
-    // Normalize Data for Morning vs Evening Stacked Bars
-    const normalizedData = data.map(item => {
-        const morning = Number(item.morning ?? Math.round((item.count || item.total || 0) / 2))
-        const evening = Number(item.evening ?? Math.floor((item.count || item.total || 0) / 2))
+    const normalizedData = data.map((item) => {
+        const morning = Math.max(0, Number(item.morning ?? 0))
+        const evening = Math.max(0, Number(item.evening ?? 0))
+        const total = morning + evening
+
         return {
             day: item.day,
             morning,
             evening,
-            total: morning + evening
+            total,
         }
     })
 
     const weeklyTotal = normalizedData.reduce((sum, item) => sum + item.total, 0)
     const validLength = normalizedData.length > 0 ? normalizedData.length : 1
-    const avgDaily = isNaN(weeklyTotal) ? 0 : Math.round(weeklyTotal / validLength)
+    const avgDaily = Number.isNaN(weeklyTotal) ? 0 : Math.round(weeklyTotal / validLength)
 
     return (
         <Card className="bg-white dark:bg-slate-900 border-slate-200 dark:border-slate-800 shadow-xs flex flex-col justify-between">
@@ -68,7 +69,6 @@ export function WeeklyAttendanceChart({ data = defaultWeeklyData }: Props) {
                     </CardDescription>
                 </div>
 
-                {/* Sub-Header Indicators */}
                 <div className="flex items-center gap-3 text-xs font-semibold">
                     <div className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 bg-amber-50 dark:bg-amber-950/60 px-2.5 py-1 rounded-full border border-amber-200 dark:border-amber-800">
                         <Sun className="w-3.5 h-3.5 text-amber-500" />
@@ -82,51 +82,55 @@ export function WeeklyAttendanceChart({ data = defaultWeeklyData }: Props) {
             </CardHeader>
 
             <CardContent className="pt-4">
-                <ChartContainer config={chartConfig} className="h-56 w-full">
-                    <div className='h-56 w-full min-w-0'>
-                        <ResponsiveContainer width="100%" height="100%">
-                            <BarChart 
-                                data={normalizedData} 
-                                margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
-                                barGap={4}
-                            >
-                                <CartesianGrid strokeDasharray="3 3" className="stroke-slate-100 dark:stroke-slate-800" vertical={false} />
-                                <XAxis 
-                                    dataKey="day" 
-                                    tickLine={false} 
-                                    axisLine={false} 
-                                    className="text-[11px] font-medium text-slate-400"
-                                />
-                                <YAxis 
-                                    tickLine={false} 
-                                    axisLine={false} 
-                                    className="text-[11px] text-slate-400"
-                                />
-                                <ChartTooltip content={<ChartTooltipContent indicator="dashed" />} />
-                                
-                                {/* Morning Bar (Amber Color) */}
-                                <Bar 
-                                    dataKey="morning" 
-                                    radius={[4, 4, 0, 0]}
-                                    fill="#f59e0b" 
-                                    barSize={14}
-                                />
-                                
-                                {/* Evening Bar (Indigo Color) */}
-                                <Bar 
-                                    dataKey="evening" 
-                                    fill="#6366f1" 
-                                    radius={[4, 4, 0, 0]} 
-                                    barSize={14}
-                                />
-                            </BarChart>
-                        </ResponsiveContainer>
-                    </div>
+                <ChartContainer config={chartConfig} className="h-56 w-full min-w-0">
+                    <BarChart
+                        data={normalizedData}
+                        margin={{ top: 10, right: 10, left: -20, bottom: 0 }}
+                        barGap={4}
+                    >
+                        <CartesianGrid
+                            strokeDasharray="3 3"
+                            className="stroke-slate-100 dark:stroke-slate-800"
+                            vertical={false}
+                        />
+                        <XAxis
+                            dataKey="day"
+                            tickLine={false}
+                            axisLine={false}
+                            className="text-[11px] font-medium text-slate-400"
+                        />
+                        <YAxis
+                            tickLine={false}
+                            axisLine={false}
+                            className="text-[11px] text-slate-400"
+                        />
+                        <ChartTooltip content={<ChartTooltipContent indicator="dashed" />} />
+
+                        <Bar
+                            dataKey="morning"
+                            radius={[4, 4, 0, 0]}
+                            fill="#f59e0b"
+                            barSize={14}
+                        />
+
+                        <Bar
+                            dataKey="evening"
+                            fill="#6366f1"
+                            radius={[4, 4, 0, 0]}
+                            barSize={14}
+                        />
+                    </BarChart>
                 </ChartContainer>
 
                 <div className="mt-3 pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-xs text-slate-500 dark:text-slate-400">
-                    <span>Total Week Attendance: <strong className="text-slate-800 dark:text-slate-200">{weeklyTotal}</strong></span>
-                    <span>Avg: <strong className="text-indigo-600 dark:text-indigo-400">{avgDaily}</strong> / day</span>
+                    <span>
+                        Total Week Attendance:{' '}
+                        <strong className="text-slate-800 dark:text-slate-200">{weeklyTotal}</strong>
+                    </span>
+                    <span>
+                        Avg: <strong className="text-indigo-600 dark:text-indigo-400">{avgDaily}</strong>{' '}
+                        / day
+                    </span>
                 </div>
             </CardContent>
         </Card>
