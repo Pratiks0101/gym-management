@@ -57,17 +57,25 @@ function getWeekdayShortLabel(isoDate: string): string {
 }
 
 async function resolveVerifiedChartContext(requestedGymId?: string) {
-    const { supabase, user, gym, role } = await getAuthGymContext()
-    if (!user || !gym || !role) {
+    const { supabase, user, gym } = await getAuthGymContext()
+    if (!user || !gym) {
         return null
     }
     if (requestedGymId && requestedGymId !== gym.id) {
         return null
     }
+
+    const { data: ownedGym } = await supabase
+        .from('gyms')
+        .select('id')
+        .eq('id', gym.id)
+        .eq('owner_id', user.id)
+        .maybeSingle()
+
     return {
         supabase,
         gymId: gym.id,
-        isOwner: role === 'owner',
+        isOwner: !!ownedGym,
     }
 }
 
