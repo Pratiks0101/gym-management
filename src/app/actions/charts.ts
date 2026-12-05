@@ -1,7 +1,8 @@
 'use server'
 
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
-import { subMonths, subDays, format, startOfMonth, endOfMonth, startOfDay, endOfDay } from 'date-fns'
+import { addDaysToIso, getLocalTodayIso } from '@/lib/dates'
+import { subMonths, format, startOfMonth, endOfMonth } from 'date-fns'
 
 const DUMMY_REVENUE_DATA = [
     { month: 'May', revenue: 15000 },
@@ -21,6 +22,39 @@ const DUMMY_WEEKLY_ATTENDANCE_DATA = [
     { day: 'Sat', morning: 15, evening: 15, total: 30 },
     { day: 'Sun', morning: 10, evening: 8, total: 18 },
 ]
+
+function getIstDateKey(dateInput: Date | string): string {
+    const dt = typeof dateInput === 'string' ? new Date(dateInput) : dateInput
+    const parts = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+    }).formatToParts(dt)
+
+    const year = parts.find((p) => p.type === 'year')?.value ?? '1970'
+    const month = parts.find((p) => p.type === 'month')?.value ?? '01'
+    const day = parts.find((p) => p.type === 'day')?.value ?? '01'
+    return `${year}-${month}-${day}`
+}
+
+function getIstHour(isoTimestamp: string): number {
+    const hourPart = new Intl.DateTimeFormat('en-GB', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        hour12: false,
+    }).format(new Date(isoTimestamp))
+    const hour = Number(hourPart)
+    return hour === 24 ? 0 : hour
+}
+
+function getWeekdayShortLabel(isoDate: string): string {
+    const [y, m, d] = isoDate.split('-').map(Number)
+    return new Intl.DateTimeFormat('en-US', {
+        timeZone: 'Asia/Kolkata',
+        weekday: 'short',
+    }).format(new Date(Date.UTC(y, m - 1, d, 12, 0, 0)))
+}
 
 async function resolveVerifiedChartContext(requestedGymId?: string) {
     const { supabase, user, gym, role } = await getAuthGymContext()
@@ -92,16 +126,17 @@ export async function getWeeklyAttendanceTrend(gymId?: string, useDummy = false)
 
     const { supabase, gymId: verifiedGymId } = ctx
 
+    const anchorTodayIso = getIstDateKey(new Date()) || getLocalTodayIso()
     const last7Days = Array.from({ length: 7 }).map((_, i) => {
-        const d = subDays(new Date(), 6 - i)
+        const dateStr = addDaysToIso(anchorTodayIso, i - 6)
         return {
-            dateStr: format(d, 'yyyy-MM-dd'),
-            dayLabel: format(d, 'EEE'),
+            dateStr,
+            dayLabel: getWeekdayShortLabel(dateStr),
         }
     })
 
-    const startDate = startOfDay(subDays(new Date(), 6)).toISOString()
-    const endDate = endOfDay(new Date()).toISOString()
+    const startDate = new Date(`${last7Days[0].dateStr}T00:00:00+05:30`).toISOString()
+    const endDate = new Date(`${last7Days[last7Days.length - 1].dateStr}T23:59:59.999+05:30`).toISOString()
 
     const { data: attendance, error } = await supabase
         .from('attendance')
@@ -116,13 +151,13 @@ export async function getWeeklyAttendanceTrend(gymId?: string, useDummy = false)
 
     for (const record of validAttendance) {
         if (!record.check_in_time) continue
-        const dateKey = record.check_in_time.slice(0, 10)
+        const dateKey = getIstDateKey(record.check_in_time)
 
         if (!attendanceMap[dateKey]) {
             attendanceMap[dateKey] = { morning: 0, evening: 0 }
         }
 
-        const hour = new Date(record.check_in_time).getHours()
+        const hour = getIstHour(record.check_in_time)
         if (hour < 12) {
             attendanceMap[dateKey].morning++
         } else {
@@ -136,7 +171,7 @@ export async function getWeeklyAttendanceTrend(gymId?: string, useDummy = false)
             day: day.dayLabel,
             morning: counts.morning,
             evening: counts.evening,
-            total: counts.morning + counts.evening
+            total: counts.morning + counts.evening,
         }
     })
 }
