@@ -60,39 +60,39 @@ export async function createTrainerAccount(input: CreateTrainerInput) {
             }
         });
 
-        if (createAuthError || !createdAuth.user) {
-            return {
-                success: false,
-                error: createAuthError?.message || 'Failed to create trainer account'
-            }
-        } 
+    if (createAuthError || !createdAuth.user) {
+        return {
+            success: false,
+            error: createAuthError?.message || 'Failed to create trainer account'
+        }
+    } 
 
-        const newUserId = createdAuth.user.id;
+    const newUserId = createdAuth.user.id;
 
-        // 2. Insert into public.staff using exact columns
-        const { error: staffInsertError } = await adminClient
-            .from('staff')
-            .insert({
-                gym_id: gym.id,
-                user_id: newUserId,
-                full_name: fullName,
-                phone: phone,
-                role: 'trainer',
-                specialization: specialization,
-                is_active: true
-            });
+    // 2. Insert into public.staff using exact columns
+    const { error: staffInsertError } = await adminClient
+        .from('staff')
+        .insert({
+            gym_id: gym.id,
+            user_id: newUserId,
+            full_name: fullName,
+            phone: phone,
+            role: 'trainer',
+            specialization: specialization,
+            is_active: true
+        });
 
-            // Rollback auth user if staff insert fails
-            if (staffInsertError) {
-                await adminClient.auth.admin.deleteUser(newUserId);
-                return {
-                    success: false,
-                    error: staffInsertError.message || 'Failed to create trainer account'
-                }
-            }
+    // Rollback auth user if staff insert fails
+    if (staffInsertError) {
+        await adminClient.auth.admin.deleteUser(newUserId);
+        return {
+            success: false,
+            error: staffInsertError.message || 'Failed to create trainer account'
+        }
+    }
 
-            revalidatePath('/dashboard/staff');
-            return { success: true }
+    revalidatePath('/dashboard/staff');
+    return { success: true }
 }
 
 export async function toggleTrainerStatus(
@@ -102,7 +102,7 @@ export async function toggleTrainerStatus(
     const { gym, role } = await getAuthGymContext();
 
     if (!gym || role !== 'owner') {
-        return { success: false, error: 'Unauthorized.'}
+        return { success: false, error: 'Unauthorized.' }
     }
 
     const adminClient = createAdminClient();
@@ -114,6 +114,57 @@ export async function toggleTrainerStatus(
 
     if (error) {
         return { success: false, error: error.message || 'Failed to update trainer status' }
+    }
+
+    revalidatePath('/dashboard/staff');
+    return { success: true }
+}
+
+export async function resetTrainerPassword(
+    staffId: string,
+    newPassword: string
+) {
+    const { gym, role } = await getAuthGymContext();
+
+    if (!gym || role !== 'owner') {
+        return { success: false, error: 'Unauthorized: Only gym owners can reset passwords.' }
+    }
+
+    const trimmedPassword = newPassword?.trim() || '';
+    if (!staffId || trimmedPassword.length < 6) {
+        return {
+            success: false,
+            error: 'New password must be at least 6 characters long.'
+        }
+    }
+
+    const adminClient = createAdminClient();
+
+    // Verify staff belongs to this gym and get linked auth user_id
+    const { data: staffRow, error: fetchError } = await adminClient
+        .from('staff')
+        .select('id, user_id')
+        .eq('id', staffId)
+        .eq('gym_id', gym.id)
+        .maybeSingle();
+
+    if (fetchError || !staffRow || !staffRow.user_id) {
+        return {
+            success: false,
+            error: fetchError?.message || 'Trainer login account not found.'
+        }
+    }
+
+    const { error: updateAuthError } = await adminClient.auth.admin.updateUserById(
+        staffRow.user_id,
+        { password: trimmedPassword }
+    );
+
+    if (updateAuthError) {
+        return {
+            success: false,
+            error: updateAuthError.message || 'Failed to reset trainer password.'
+        }
     }
 
     revalidatePath('/dashboard/staff');
@@ -165,11 +216,11 @@ export async function deleteTrainerAccount(staffId: string) {
             await adminClient.auth.admin.deleteUser(staffRow.user_id);
 
         if (deleteAuthError) {
-        return {
-            success: false,
-            error:
-                'Trainer removed from staff, but failed to delete auth account' + ': ' + 
-                deleteAuthError.message,
+            return {
+                success: false,
+                error:
+                    'Trainer removed from staff, but failed to delete auth account: ' + 
+                    deleteAuthError.message,
             }
         }
     }

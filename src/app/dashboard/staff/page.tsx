@@ -17,17 +17,33 @@ export default async function StaffPage() {
         .eq('gym_id', gym.id)
         .order('created_at', { ascending: false })
 
-    const staffList: StaffMemberRow[] = (data || []).map((row) => ({
-        id: String(row.id),
-        gym_id: String(row.gym_id),
-        user_id: row.user_id ? String(row.user_id) : null,
-        full_name: String(row.full_name || ''),
-        phone: row.phone ? String(row.phone) : null,
-        role: row.role ? String(row.role) : 'trainer',
-        specialization: row.specialization ? String(row.specialization) : null,
-        is_active: Boolean(row.is_active),
-        created_at: String(row.created_at || ''),
-    }))
+    const rawRows = data || []
+
+    // Fetch login email for each linked auth user in parallel
+    const emailEntries = await Promise.all(
+        rawRows.map(async (row) => {
+            if (!row.user_id) return [String(row.id), null] as const
+            const { data: authData } = await adminClient.auth.admin.getUserById(String(row.user_id))
+            return [String(row.id), authData?.user?.email ?? null] as const
+        })
+    )
+    const emailByStaffId = new Map<string, string | null>(emailEntries)
+
+    const staffList: StaffMemberRow[] = rawRows.map((row) => {
+        const id = String(row.id)
+        return {
+            id,
+            gym_id: String(row.gym_id),
+            user_id: row.user_id ? String(row.user_id) : null,
+            full_name: String(row.full_name || ''),
+            email: emailByStaffId.get(id) ?? null,
+            phone: row.phone ? String(row.phone) : null,
+            role: row.role ? String(row.role) : 'trainer',
+            specialization: row.specialization ? String(row.specialization) : null,
+            is_active: Boolean(row.is_active),
+            created_at: String(row.created_at || ''),
+        }
+    })
 
     return (
         <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
