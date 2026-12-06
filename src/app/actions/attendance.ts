@@ -2,11 +2,16 @@
 
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
-import { getLocalTodayIso } from '@/lib/dates'
+import { getLocalTodayIso, addDaysToIso } from '@/lib/dates'
 import { revalidatePath } from "next/cache"
 
 function getLocalDateStartIso(todayIso: string) {
-    return new Date(`${todayIso}T00:00:00`).toISOString()
+    return new Date(`${todayIso}T00:00:00+05:30`).toISOString()
+}
+
+function getNextDateStartIso(todayIso: string) {
+    const nextDayIso = addDaysToIso(todayIso, 1)
+    return new Date(`${nextDayIso}T00:00:00+05:30`).toISOString()
 }
 
 // 1. Desktop QR Token Generator
@@ -39,7 +44,7 @@ export async function generateDeskToken(gymId: string) {
     return { success: true, token }
 }
 
-// 2. Process Mobile Check-In
+// 2. Process Mobile Check-In (Supports First-Time Number & Remembered Member 1-Tap)
 export async function processMemberCheckIn({ gymId, phone, token }: {
     gymId: string
     phone?: string
@@ -92,10 +97,19 @@ export async function processMemberCheckIn({ gymId, phone, token }: {
         return { success: false, message: 'No registered member found with this phone number.' }
     }
 
+    if (member.status && member.status !== 'active') {
+        return {
+            success: false,
+            message: 'Member account is inactive. Please contact the gym desk.',
+            member: { id: member.id, full_name: member.full_name, phone: member.phone },
+        }
+    }
+
     // 2. Parallel check: Fetch Subscription and Check Today's Attendance simultaneously
     const tStep2Start = performance.now()
     const todayStr = getLocalTodayIso()
     const startOfDay = getLocalDateStartIso(todayStr)
+    const endOfDay = getNextDateStartIso(todayStr)
 
     const [subRes, attendanceRes] = await Promise.all([
         supabase
@@ -112,6 +126,7 @@ export async function processMemberCheckIn({ gymId, phone, token }: {
             .eq('gym_id', gymId)
             .eq('member_id', member.id)
             .gte('check_in_time', startOfDay)
+            .lt('check_in_time', endOfDay)
             .maybeSingle()
     ])
     const tStep2Ms = Math.round(performance.now() - tStep2Start)
@@ -120,20 +135,33 @@ export async function processMemberCheckIn({ gymId, phone, token }: {
     const subErr = subRes.error
 
     if (subErr || !latestSub) {
-        return { success: false, message: 'No active subscription plan found.' }
+        return {
+            success: false,
+            message: 'No active subscription plan found.',
+            member: { id: member.id, full_name: member.full_name, phone: member.phone },
+        }
     }
 
     const expiryStr = String(latestSub.end_date).slice(0, 10)
 
+    // Block only when subscription is expired; pending dues do not block check-in
     if (expiryStr < todayStr) {
-        return { success: false, message: `Membership expired on ${expiryStr}! Please renew plan.` }
+        return {
+            success: false,
+            code: 'MEMBERSHIP_EXPIRED',
+            expiredOn: expiryStr,
+            message: `Your membership expired on ${expiryStr}. Please renew your plan at the gym desk.`,
+            member: { id: member.id, full_name: member.full_name, phone: member.phone },
+        }
     }
 
+    // Enforce 1 check-in per day
     if (attendanceRes.data) {
         return {
             success: false,
+            code: 'ALREADY_CHECKED_IN',
             message: 'Already checked in today!',
-            member: { full_name: member.full_name },
+            member: { id: member.id, full_name: member.full_name, phone: member.phone },
         }
     }
 
@@ -169,7 +197,7 @@ export async function processMemberCheckIn({ gymId, phone, token }: {
     return {
         success: true,
         message: `Welcome, ${member.full_name}! Check-in Successful.`,
-        member: { full_name: member.full_name },
+        member: { id: member.id, full_name: member.full_name, phone: member.phone },
     }
 }
 
@@ -188,6 +216,7 @@ export async function processManualCheckIn({ gymId, memberId }: { gymId: string;
 
     const todayStr = getLocalTodayIso()
     const startOfDayIso = getLocalDateStartIso(todayStr)
+    const endOfDayIso = getNextDateStartIso(todayStr)
 
     // Parallel fetch: Verify Member & Check Duplicate Attendance simultaneously
     const [memberRes, attendanceRes] = await Promise.all([
@@ -203,6 +232,7 @@ export async function processManualCheckIn({ gymId, memberId }: { gymId: string;
             .eq('gym_id', gymId)
             .eq('member_id', memberId)
             .gte('check_in_time', startOfDayIso)
+            .lt('check_in_time', endOfDayIso)
             .maybeSingle()
     ])
 
