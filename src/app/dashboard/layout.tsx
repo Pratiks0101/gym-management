@@ -25,7 +25,7 @@ export default async function DashboardLayout({
     return (
         <DashboardLayoutClient
             gymName={gym?.name || 'Gym Workspace'}
-            ownerEmail={user.email || ''}
+            userEmail={user.email || ''}
             role={role}
             staffName={staffName}
             logoUrl={gym?.logo_url || null}
