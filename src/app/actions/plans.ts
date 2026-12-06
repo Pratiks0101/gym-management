@@ -1,27 +1,33 @@
 'use server'
 
-import { createClient } from "@/lib/supabase/server"
+import { getAuthGymContext } from "@/lib/supabase/auth-context"
 import { revalidatePath } from "next/cache"
 
+async function requireGymContext() {
+    const { supabase, user, gym, role } = await getAuthGymContext()
+    if (!user) {
+        return { error: "Unauthorized" as const }
+    }
+    if (!gym) {
+        return { error: "Gym not found" as const }
+    }
+    return {
+        supabase,
+        gymId: gym.id,
+        isOwner: role === 'owner',
+    }
+}
+
 export async function getMembershipPlans() {
-    const supabase = await createClient()
+    const ctx = await requireGymContext()
+    if ('error' in ctx) {
+        return { success: false, data: [], error: ctx.error }
+    }
 
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
-    if (authError || !user) return { success: false, data: [], error: "Unauthorized" }
-
-    // Get gym_id of the owner
-    const { data: gym, error: gymError } = await supabase
-        .from('gyms')
-        .select('id')
-        .eq('owner_id', user.id)
-        .single()
-
-    if (gymError || !gym) return { success: false, data: [], error: "Gym not found" }
-
-    const { data: plans, error } = await supabase
+    const { data: plans, error } = await ctx.supabase
         .from('membership_plans')
         .select('*')
-        .eq('gym_id', gym.id)
+        .eq('gym_id', ctx.gymId)
         .order('created_at', { ascending: false })
 
     if (error) {
@@ -32,37 +38,38 @@ export async function getMembershipPlans() {
     return { success: true, data: plans || [], error: null }
 }
 
-// Create new membership plan
+// Create new membership plan (Owner only)
 export async function createMembershipPlan(formData: FormData) {
-    const supabase = await createClient()
+    const ctx = await requireGymContext()
+    if ('error' in ctx) {
+        return { success: false, error: ctx.error }
+    }
+    if (!ctx.isOwner) {
+        return { success: false, error: "Unauthorized: Only gym owners can create plans" }
+    }
 
-    const { data: { user } } = await supabase.auth.getUser()
-    if (!user) return { success: false, error: "Unauthorized" }
-
-    const { data: gym } = await supabase
-        .from('gyms')
-        .select('id')
-        .eq('owner_id', user.id)
-        .single()
-
-    if (!gym) return { success: false, error: "Gym not found" }
-
-    const plan_name = formData.get('name') as string
+    const plan_name = String(formData.get('name') || '').trim()
     const price = Number(formData.get('price'))
     const duration_months = Number(formData.get('duration_months'))
 
-    if (!plan_name || isNaN(price) || isNaN(duration_months)) {
+    if (
+        !plan_name ||
+        !Number.isFinite(price) ||
+        price < 0 ||
+        !Number.isInteger(duration_months) ||
+        duration_months <= 0
+    ) {
         return { success: false, error: "Please fill all required fields correctly" }
     }
 
-    const { error } = await supabase
+    const { error } = await ctx.supabase
         .from('membership_plans')
         .insert({
-            gym_id: gym.id,
+            gym_id: ctx.gymId,
             plan_name,
             price,
             duration_months,
-            is_active: true
+            is_active: true,
         })
 
     if (error) {
@@ -71,29 +78,44 @@ export async function createMembershipPlan(formData: FormData) {
     }
 
     revalidatePath('/dashboard/plans')
+    revalidatePath('/dashboard/members')
     return { success: true }
 }
 
 export async function updateMembershipPlan(formData: FormData) {
-    const supabase = await createClient()
+    const ctx = await requireGymContext()
+    if ('error' in ctx) {
+        return { success: false, error: ctx.error }
+    }
+    if (!ctx.isOwner) {
+        return { success: false, error: "Unauthorized: Only gym owners can update plans" }
+    }
 
-    const planId = formData.get('plan_id') as string
-    const plan_name = formData.get('plan_name') as string
+    const planId = String(formData.get('plan_id') || '').trim()
+    const plan_name = String(formData.get('plan_name') || '').trim()
     const price = Number(formData.get('price'))
     const duration_months = Number(formData.get('duration_months'))
 
-    if (!planId || !plan_name || isNaN(price) || isNaN(duration_months)) {
+    if (
+        !planId ||
+        !plan_name ||
+        !Number.isFinite(price) ||
+        price < 0 ||
+        !Number.isInteger(duration_months) ||
+        duration_months <= 0
+    ) {
         return { success: false, error: "Invalid parameters" }
     }
 
-    const { error } = await supabase
+    const { error } = await ctx.supabase
         .from('membership_plans')
         .update({
             plan_name,
             price,
-            duration_months
+            duration_months,
         })
         .eq('id', planId)
+        .eq('gym_id', ctx.gymId)
 
     if (error) {
         console.error("Update Plan Error:", error.message)
@@ -101,16 +123,29 @@ export async function updateMembershipPlan(formData: FormData) {
     }
 
     revalidatePath('/dashboard/plans')
+    revalidatePath('/dashboard/members')
     return { success: true }
 }
 
 export async function togglePlanStatus(planId: string, currentStatus: boolean) {
-    const supabase = await createClient()
+    const ctx = await requireGymContext()
+    if ('error' in ctx) {
+        return { success: false, error: ctx.error }
+    }
+    if (!ctx.isOwner) {
+        return { success: false, error: "Unauthorized: Only gym owners can change plan status" }
+    }
 
-    const { error } = await supabase
+    const cleanPlanId = String(planId || '').trim()
+    if (!cleanPlanId) {
+        return { success: false, error: "Invalid plan ID" }
+    }
+
+    const { error } = await ctx.supabase
         .from('membership_plans')
         .update({ is_active: !currentStatus })
-        .eq('id', planId)
+        .eq('id', cleanPlanId)
+        .eq('gym_id', ctx.gymId)
 
     if (error) {
         console.error("Toggle Status Error:", error.message)
@@ -118,29 +153,47 @@ export async function togglePlanStatus(planId: string, currentStatus: boolean) {
     }
 
     revalidatePath('/dashboard/plans')
+    revalidatePath('/dashboard/members')
     return { success: true }
 }
 
 export async function deleteMembershipPlan(planId: string) {
-    const supabase = await createClient()
+    const ctx = await requireGymContext()
+    if ('error' in ctx) {
+        return { success: false, error: ctx.error }
+    }
+    if (!ctx.isOwner) {
+        return { success: false, error: "Unauthorized: Only gym owners can delete plans" }
+    }
 
-    const { count, error: countError } = await supabase
-        .from('members')
+    const cleanPlanId = String(planId || '').trim()
+    if (!cleanPlanId) {
+        return { success: false, error: "Invalid plan ID" }
+    }
+
+    const { count, error: countError } = await ctx.supabase
+        .from('subscriptions')
         .select('id', { count: 'exact', head: true })
-        .eq('plan_id', planId)
+        .eq('plan_id', cleanPlanId)
+        .eq('gym_id', ctx.gymId)
 
     if (countError) {
-        console.error("Member Check Error:", countError.message)
+        console.error("Subscription Check Error:", countError.message)
+        return { success: false, error: countError.message }
     }
 
     if (count && count > 0) {
-        return { success: false, error: "Cannot delete plan: Members are actively using this plan. Please mark it as inactive instead." }
+        return {
+            success: false,
+            error: "Cannot delete plan: Subscriptions exist under this plan. Please mark it as inactive instead.",
+        }
     }
 
-    const { error } = await supabase
+    const { error } = await ctx.supabase
         .from('membership_plans')
         .delete()
-        .eq('id', planId)
+        .eq('id', cleanPlanId)
+        .eq('gym_id', ctx.gymId)
 
     if (error) {
         console.error("Delete Plan Error:", error.message)
@@ -148,5 +201,6 @@ export async function deleteMembershipPlan(planId: string) {
     }
 
     revalidatePath('/dashboard/plans')
+    revalidatePath('/dashboard/members')
     return { success: true }
 }

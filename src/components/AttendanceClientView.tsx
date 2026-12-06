@@ -20,16 +20,19 @@ type MemberItem = {
     status: string
 }
 
+type RecentLogItem = NonNullable<ComponentProps<typeof RecentCheckIn>["initialLogs"]>[number]
+
 type Props = {
     gymId: string
     initialMembers: MemberItem[]
     initialCheckedIn: string[]
-    initialLogs: ComponentProps<typeof RecentCheckIn>["initialLogs"]
+    initialLogs: RecentLogItem[]
 }
 
 export function AttendanceClientView({ gymId, initialMembers, initialCheckedIn, initialLogs }: Props) {
     const [searchQuery, setSearchQuery] = useState('')
     const [todayCheckedInIds, setTodayCheckedInIds] = useState<Set<string>>(new Set(initialCheckedIn))
+    const [logs, setLogs] = useState<RecentLogItem[]>(initialLogs)
     const [loading, setLoading] = useState(false)
     const [statusMessage, setStatusMessage] = useState<{type: 'success' | 'error' | 'warning'; text: string} | null>(null)
 
@@ -41,24 +44,38 @@ export function AttendanceClientView({ gymId, initialMembers, initialCheckedIn, 
         return initialMembers.filter(m => 
             m.full_name?.toLowerCase().includes(query) || 
             m.phone?.includes(query)
-        ).slice(0, 10) // Top 10 matches show karenge
+        ).slice(0, 10) // show top 10 matches
     }, [searchQuery, initialMembers])
 
     // Manual Check-In Execution
-    const handleManualCheckIn = async (memberId: string) => {
-        if (!gymId) return
+    const handleManualCheckIn = async (member: MemberItem) => {
+        if (!gymId || loading) return
         setLoading(true)
         setStatusMessage(null)
 
         const res = await processManualCheckIn({
             gymId,
-            memberId,
+            memberId: member.id,
         })
 
         if (res.success) {
             setStatusMessage({ type: 'success', text: res.message })
             // Instant local state update for attendance badge
-            setTodayCheckedInIds(prev => new Set(prev).add(memberId))
+            setTodayCheckedInIds(prev => new Set(prev).add(member.id))
+
+            // Instant UI reflection in Live activity feed
+            const optimisticLog: RecentLogItem = {
+                id: `manual-${member.id}`,
+                check_in_time: new Date().toISOString(),
+                members: {
+                    full_name: member.full_name,
+                    phone: member.phone,
+                }
+            }
+            setLogs(prev => {
+                const withoutDuplicate = prev.filter(item => item.id !== optimisticLog.id)
+                return [optimisticLog, ...withoutDuplicate].slice(0, 10)
+            }) // Keep only the latest 10 logs
         } else {
             setStatusMessage({
                 type: res.message.includes('already') ? 'warning' : 'error',
@@ -149,7 +166,7 @@ export function AttendanceClientView({ gymId, initialMembers, initialCheckedIn, 
                                             ) : (
                                                 <button
                                                     disabled={loading}
-                                                    onClick={() => handleManualCheckIn(m.id)}
+                                                    onClick={() => handleManualCheckIn(m)}
                                                     className="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-semibold px-3 py-1.5 rounded-lg transition disabled:opacity-50 cursor-pointer"
                                                 >
                                                     Mark Present
@@ -165,7 +182,7 @@ export function AttendanceClientView({ gymId, initialMembers, initialCheckedIn, 
 
                 {/* Live Activity Feed Component (5 Cols) */}
                 <div className="lg:col-span-5 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 rounded-2xl shadow-xs">
-                    <RecentCheckIn gymId={gymId} initialLogs={initialLogs} />
+                    <RecentCheckIn gymId={gymId} initialLogs={logs} />
                 </div>
             </div>
         </div>

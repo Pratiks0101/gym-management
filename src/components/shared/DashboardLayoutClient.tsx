@@ -5,6 +5,7 @@ import { AppSidebar } from '@/components/AppSidebar'
 import { AppNavbar } from '@/components/AppNavbar'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { ImagePreviewModal } from '@/components/shared/ImagePreviewModal'
+import type { GymUserRole } from '@/lib/supabase/auth-context'
 
 
 export type PreviewImageTarget = {
@@ -15,7 +16,9 @@ export type PreviewImageTarget = {
 
 type DashboardLayoutClientProps = {
     gymName: string
-    ownerEmail: string
+    userEmail: string
+    role: GymUserRole
+    staffName?: string | null
     logoUrl?: string | null
     bannerUrl?: string | null
     defaultOpen: boolean
@@ -24,11 +27,13 @@ type DashboardLayoutClientProps = {
 
 export function DashboardLayoutClient({
     gymName,
-    ownerEmail,
+    userEmail,
+    role,
+    staffName,
     logoUrl,
     bannerUrl,
     defaultOpen,
-    children
+    children,
 }: DashboardLayoutClientProps) {
     const [previewImage, setPreviewImage] = useState<PreviewImageTarget | null>(null)
 
@@ -37,7 +42,9 @@ export function DashboardLayoutClient({
             {/* {sidebar with gym logo and click to preview} */}
             <AppSidebar 
                 gymName={gymName}
-                userEmail={ownerEmail}
+                userEmail={userEmail}
+                role={role}
+                staffName={staffName}
                 logoUrl={logoUrl}
                 onPreviewImage={setPreviewImage}
             />
@@ -47,7 +54,8 @@ export function DashboardLayoutClient({
             {/* {Global top header / navbar with logo + conditional banner} */}
             <AppNavbar 
                 gymName={gymName}
-                ownerEmail={ownerEmail}
+                userEmail={userEmail}
+                role={role}
                 logoUrl={logoUrl}
                 bannerUrl={bannerUrl}
                 onPreviewImage={setPreviewImage}

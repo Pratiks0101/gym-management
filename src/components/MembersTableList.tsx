@@ -6,10 +6,11 @@ import { PostPaymentDialog, type PostPaymentReceiptData } from "@/components/sha
 import Image from "next/image"
 import { AlertCircle, Search, X } from "lucide-react"
 import { getInitials } from "@/lib/utils"
+import { formatIsoToDDMMYYYY } from "@/lib/dates"
 import { getMemberStatus } from "@/lib/subscription"
 import RenewMemberModal from "@/components/RenewMemberModal"
 import ClearDueButton from "@/components/ClearDueButton"
-import { 
+import {
     Table,
     TableBody,
     TableCell,
@@ -48,9 +49,10 @@ type Member = {
 type MembersTableListProps = {
     initialMembers: Member[]
     activePlans: MembershipPlan[]
+    isOwner?: boolean
 }
 
-export default function MembersTableList({ initialMembers, activePlans }: MembersTableListProps) {
+export default function MembersTableList({ initialMembers, activePlans, isOwner = false }: MembersTableListProps) {
     const router = useRouter()
     const [selectedDuration, setSelectedDuration] = useState<string>('all')
     const [searchTerm, setSearchTerm] = useState('')
@@ -58,17 +60,18 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
     const [receiptOpen, setReceiptOpen] = useState(false)
     const [receiptData, setReceiptData] = useState<PostPaymentReceiptData | null>(null)
 
-    // Pre-process members using useMemo for lightning-fast rendering
     const processedMembers = useMemo(() => {
         return initialMembers.map((member) => {
             const sortedSubs = [...(member.subscriptions || [])].sort(
-            (a, b) => new Date(b.created_at || b.start_date || 0).getTime() - new Date(a.created_at || a.start_date || 0).getTime()
+                (a, b) => new Date(b.created_at || b.start_date || 0).getTime() - new Date(a.created_at || a.start_date || 0).getTime()
             )
             const latestSub = sortedSubs[0]
             const planName = latestSub?.membership_plans?.plan_name || 'N/A'
             const rawEndDate = latestSub?.end_date || member.valid_till
             const durationMonths = latestSub?.membership_plans?.duration_months
-            const dueAmount = Number(latestSub?.due_amount || 0)
+            const rawDue = Number(latestSub?.due_amount || 0)
+            const hasPendingDue = rawDue > 0
+            const dueAmount = isOwner ? rawDue : 0
 
             return {
                 ...member,
@@ -77,12 +80,12 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
                 planName,
                 rawEndDate,
                 durationMonths,
-                dueAmount
+                hasPendingDue,
+                dueAmount,
             }
         })
-    }, [initialMembers])
+    }, [initialMembers, isOwner])
 
-    // Instant Client-Side Filtering (Search + Duration)
     const filteredMembers = useMemo(() => {
         return processedMembers.filter((member) => {
             const nameMatch = member.full_name?.toLowerCase().includes(searchTerm.toLowerCase())
@@ -124,6 +127,7 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
                     />
                     {searchTerm && (
                         <button
+                            type="button"
                             onClick={() => setSearchTerm('')}
                             className="absolute right-2.5 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                         >
@@ -133,15 +137,16 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
                 </div>
             </div>
 
-            {/* Duration Filter Bar with justify-between layout */}
+            {/* Duration Filter Bar */}
             <div className="flex items-center justify-between bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700 w-full">
                 <div className="flex items-center justify-between gap-1 w-full">
                     <button
+                        type="button"
                         onClick={() => setSelectedDuration('all')}
                         className={`flex-1 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all text-center whitespace-nowrap cursor-pointer ${
                             selectedDuration === 'all'
-                            ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200/50 dark:border-slate-700"
-                            : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                                ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200/50 dark:border-slate-700"
+                                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                         }`}
                     >
                         All Members
@@ -149,12 +154,13 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
 
                     {availableDurations.map((duration) => (
                         <button
+                            type="button"
                             key={duration}
                             onClick={() => setSelectedDuration(String(duration))}
                             className={`flex-1 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all text-center whitespace-nowrap cursor-pointer ${
                                 selectedDuration === String(duration)
-                                ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200/50 dark:border-slate-700"
-                                : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
+                                    ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200/50 dark:border-slate-700"
+                                    : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                             }`}
                         >
                             {duration} {duration === 1 ? 'Month' : 'Months'}
@@ -163,7 +169,7 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
                 </div>
             </div>
 
-            {/* Members Table with Fixed Solid Header */}
+            {/* Members Table */}
             {filteredMembers.length === 0 ? (
                 <div className="border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-8 text-center bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 text-sm">
                     {searchTerm ? (
@@ -175,7 +181,6 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
             ) : (
                 <div className="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-xs max-h-155 h-fit overflow-y-auto custom-scrollbar">
                     <Table>
-                        {/* Fixed solid header color with no hover effect */}
                         <TableHeader className="sticky top-0 bg-slate-100 dark:bg-slate-800 z-10">
                             <TableRow className="border-b border-slate-200 dark:border-slate-700 hover:bg-transparent">
                                 <TableHead className="font-semibold text-slate-700 dark:text-slate-300">Member</TableHead>
@@ -188,21 +193,21 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
                         </TableHeader>
                         <TableBody className="divide-y divide-slate-100 dark:divide-slate-800">
                             {filteredMembers.map((member) => {
-                                const endDate = member.rawEndDate  
-                                    ? new Date(member.rawEndDate).toLocaleDateString('en-IN') 
+                                const endDate = member.rawEndDate
+                                    ? formatIsoToDDMMYYYY(member.rawEndDate)
                                     : 'N/A'
-                                
+
                                 const statusInfo = getMemberStatus(member.rawEndDate ?? null)
 
                                 return (
-                                    <TableRow 
-                                        key={member.id} 
+                                    <TableRow
+                                        key={member.id}
                                         className="border-b border-slate-100 dark:border-slate-800 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 transition-colors"
                                     >
                                         <TableCell className="font-semibold text-slate-900 dark:text-white">
                                             <div className="flex items-center gap-3">
                                                 {member.photo_url ? (
-                                                    <Image 
+                                                    <Image
                                                         src={member.photo_url}
                                                         alt={member.full_name || 'Member'}
                                                         width={36}
@@ -236,10 +241,10 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
                                                     {statusInfo.badgeText}
                                                 </span>
 
-                                                {member.dueAmount > 0 && (
+                                                {member.hasPendingDue && (
                                                     <span className="inline-flex items-center gap-1 text-[11px] font-bold text-amber-800 dark:text-amber-300 bg-amber-50 dark:bg-amber-950/70 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800/80">
                                                         <AlertCircle className="w-3 h-3 text-amber-600 dark:text-amber-400" />
-                                                        Due: ₹{member.dueAmount}
+                                                        {isOwner ? `Due: ₹${member.dueAmount}` : 'Pending Due'}
                                                     </span>
                                                 )}
                                             </div>
@@ -247,8 +252,8 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
 
                                         <TableCell className="text-right">
                                             <div className="flex items-center justify-end gap-1.5">
-                                                {member.dueAmount > 0 && member.latestSub && (
-                                                    <ClearDueButton 
+                                                {isOwner && member.dueAmount > 0 && member.latestSub && (
+                                                    <ClearDueButton
                                                         subscriptionId={member.latestSub.id}
                                                         memberId={member.id}
                                                         memberName={member.full_name}
@@ -282,10 +287,12 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
 
                                                 <EditMemberModal member={{ ...member, phone: member.phone ?? '' }} />
 
-                                                <DeleteMemberButton 
-                                                    memberId={member.id} 
-                                                    memberName={member.full_name} 
-                                                />
+                                                {isOwner && (
+                                                    <DeleteMemberButton
+                                                        memberId={member.id}
+                                                        memberName={member.full_name}
+                                                    />
+                                                )}
                                             </div>
                                         </TableCell>
                                     </TableRow>
@@ -295,7 +302,7 @@ export default function MembersTableList({ initialMembers, activePlans }: Member
                     </Table>
                 </div>
             )}
-            <PostPaymentDialog 
+            <PostPaymentDialog
                 open={receiptOpen}
                 onClose={() => {
                     setReceiptOpen(false)

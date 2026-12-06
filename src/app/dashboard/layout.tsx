@@ -8,14 +8,14 @@ export default async function DashboardLayout({
 }: {
     children: React.ReactNode
 }) {
-    const { user, gym } = await getAuthGymContext()
+    const { user, gym, role, staffName } = await getAuthGymContext()
 
     if (!user) {
         redirect('/login')
     }
 
-    if (!gym) {
-        redirect('/signup')
+    if (!gym || !role) {
+        redirect('/access-pending')
     }
 
     const cookieStore = await cookies()
@@ -25,7 +25,9 @@ export default async function DashboardLayout({
     return (
         <DashboardLayoutClient
             gymName={gym?.name || 'Gym Workspace'}
-            ownerEmail={user.email || ''}
+            userEmail={user.email || ''}
+            role={role}
+            staffName={staffName}
             logoUrl={gym?.logo_url || null}
             bannerUrl={gym?.banner_url || null}
             defaultOpen={defaultOpen}

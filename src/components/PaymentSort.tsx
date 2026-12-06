@@ -19,6 +19,8 @@ import {
     RotateCw, 
     CheckCircle2,
     ReceiptText,
+    UserCheck,
+    ShieldCheck,
 } from "lucide-react"
 import { PostPaymentDialog, type PostPaymentReceiptData } from "@/components/shared/PostPaymentDialog"
 import type { PaymentLogItem } from "@/app/actions/payments"
@@ -29,14 +31,16 @@ type PaymentSortProps = {
     initialPayments: PaymentLogItem[]
 }
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+
 // Deterministic Date Formatter
 function formatDate(dateString: string) {
     if (!dateString) return ''
     const date = new Date(dateString)
+    if(Number.isNaN(date.getTime())) return ''
     
     const day = date.getDate()
-    const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
-    const month = months[date.getMonth()]
+    const month = MONTHS[date.getMonth()]
     const year = date.getFullYear()
     
     let hours = date.getHours()
@@ -50,7 +54,7 @@ function formatDate(dateString: string) {
 }
 
 export default function PaymentSort({ initialPayments }: PaymentSortProps) {
-    const [timeRange, setTimeRange] = useState<TimeRange>('month')
+    const [timeRange, setTimeRange] = useState<TimeRange>('all')
     const [selectedReceipt, setSelectedReceipt] = useState<PostPaymentReceiptData | null>(null)
     const [receiptOpen, setReceiptOpen] = useState(false)
 
@@ -64,6 +68,8 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
         if (timeRange === 'all') return true
 
         const paymentDate = new Date(p.created_at)
+        if (Number.isNaN(paymentDate.getTime())) return false
+
         const now = new Date()
 
         if (timeRange === 'today') {
@@ -159,6 +165,24 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
         )
     }
 
+    const getCollectorBadge = (payment: PaymentLogItem) => {
+        if (payment.collected_by_staff_id) {
+            const trainerName = payment.staff?.full_name || 'Trainer'
+            return (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-50 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 max-w-full truncate">
+                    <UserCheck className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{trainerName}</span>
+                </span>
+            )
+        }
+
+        return (
+            <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-medium bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700">
+                <ShieldCheck className="w-3 h-3 shrink-0" /> Owner
+            </span>
+        )
+    }
+
     const rangeLabels: Record<TimeRange, string> = {
         today: "Today",
         week: "This Week",
@@ -174,8 +198,9 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                     {(['today', 'week', 'month', 'all'] as TimeRange[]).map((range) => (
                         <button
                             key={range}
+                            type="button"
                             onClick={() => setTimeRange(range)}
-                            className={`flex-1 sm:flex-initial px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-center ${
+                            className={`flex-1 sm:flex-initial px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-center cursor-pointer ${
                                 timeRange === range
                                     ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm font-semibold border border-slate-200/50 dark:border-slate-700"
                                     : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-200/50 dark:hover:bg-slate-700/50"
@@ -277,6 +302,7 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                                     <div className="flex flex-wrap gap-1.5 items-center">
                                         {getTypeBadge(p.payment_type)}
                                         {getMethodBadge(p.payment_method)}
+                                        {getCollectorBadge(p)}
                                     </div>
                                     {p.receipt && (
                                         <button
@@ -304,12 +330,13 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                 <Table className="w-full table-fixed">
                     <TableHeader className="sticky top-0 bg-slate-100 dark:bg-slate-800 z-10">
                         <TableRow className="border-b border-slate-200 dark:border-slate-700 hover:bg-transparent">
-                            <TableHead className="w-[24%] font-semibold text-slate-700 dark:text-slate-300">Date & Time</TableHead>
-                            <TableHead className="w-[24%] font-semibold text-slate-700 dark:text-slate-300">Member</TableHead>
-                            <TableHead className="w-[20%] font-semibold text-slate-700 dark:text-slate-300">Type</TableHead>
-                            <TableHead className="w-[12%] font-semibold text-slate-700 dark:text-slate-300">Method</TableHead>
-                            <TableHead className="w-[12%] text-right font-semibold text-slate-700 dark:text-slate-300">Amount</TableHead>
-                            <TableHead className="w-[8%] font-semibold text-slate-700 dark:text-slate-300">Receipt</TableHead>
+                            <TableHead className="w-[20%] font-semibold text-slate-700 dark:text-slate-300">Date & Time</TableHead>
+                            <TableHead className="w-[21%] font-semibold text-slate-700 dark:text-slate-300">Member</TableHead>
+                            <TableHead className="w-[15%] font-semibold text-slate-700 dark:text-slate-300">Type</TableHead>
+                            <TableHead className="w-[11%] font-semibold text-slate-700 dark:text-slate-300">Method</TableHead>
+                            <TableHead className="w-[14%] font-semibold text-slate-700 dark:text-slate-300">Collected By</TableHead>
+                            <TableHead className="w-[11%] text-right font-semibold text-slate-700 dark:text-slate-300">Amount</TableHead>
+                            <TableHead className="w-[8%] text-center font-semibold text-slate-700 dark:text-slate-300">Receipt</TableHead>
                         </TableRow>
                     </TableHeader>
                     <TableBody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -338,6 +365,9 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                                     </TableCell>
                                     <TableCell>
                                         {getMethodBadge(p.payment_method)}
+                                    </TableCell>
+                                    <TableCell>
+                                        {getCollectorBadge(p)}
                                     </TableCell>
                                     <TableCell className="text-right">
                                         <span className="inline-flex items-center justify-end gap-0.5 font-bold text-emerald-600 dark:text-emerald-400 text-sm sm:text-base">

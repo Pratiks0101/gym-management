@@ -215,7 +215,6 @@ function PostPaymentDialogContent({
             backgroundColor: '#ffffff',
         }
 
-        // Single pass keeps execution well within iOS Safari's user-gesture window
         const dataUrl = await toPng(element, pngOptions)
 
         const img = new Image()
@@ -262,7 +261,6 @@ function PostPaymentDialogContent({
         if (typeof nav.share !== 'function') return false
         if (nav.canShare && !nav.canShare({ files: [file] })) return false
 
-        // Passing only `files` (and `title`) ensures iOS Safari shows WhatsApp cleanly
         await nav.share({
             title: file.name,
             files: [file],
@@ -278,7 +276,6 @@ function PostPaymentDialogContent({
         setShareFeedback(null)
 
         try {
-            // Reuse already-built PDF if user taps again (zero async delay = guaranteed iOS gesture)
             let asset = preparedPdf
             if (!asset) {
                 asset = await buildReceiptPdfFile()
@@ -288,7 +285,6 @@ function PostPaymentDialogContent({
             const shared = await shareFileDirectly(asset.file)
             if (shared) return
 
-            // Fallback when Web Share API is unavailable (e.g., plain HTTP LAN testing or desktop)
             triggerBlobDownload(asset.blob, asset.file.name)
             setShareFeedback(
                 typeof navigator.share !== 'function'
@@ -300,8 +296,6 @@ function PostPaymentDialogContent({
             if (err instanceof Error && err.name === 'AbortError') {
                 return
             }
-            // On iOS Safari, NotAllowedError means PDF generation exceeded the gesture window.
-            // Because `preparedPdf` is now cached, tapping "Tap to Open Share Sheet" will succeed immediately.
             if (err instanceof Error && err.name === 'NotAllowedError') {
                 setShareFeedback('Receipt PDF is ready! Tap "Share PDF Now" below to open the share menu.')
                 return
@@ -316,34 +310,36 @@ function PostPaymentDialogContent({
     }
 
     const receiptNode = (
-        <ReceiptTemplate
-            id="post-payment-receipt"
-            gymName={currentReceipt.gymName}
-            logoUrl={currentReceipt.logoUrl}
-            showLogo={currentReceipt.showLogo}
-            address={currentReceipt.address}
-            phone={currentReceipt.phone}
-            gstNumber={currentReceipt.gstNumber}
-            receiptNumber={currentReceipt.receiptNumber}
-            receiptDate={currentReceipt.receiptDate}
-            paymentMode={currentReceipt.paymentMode}
-            validUntil={currentReceipt.validUntil}
-            memberName={currentReceipt.memberName}
-            memberPhone={currentReceipt.memberPhone}
-            memberEmail={currentReceipt.memberEmail}
-            items={currentReceipt.items}
-            subtotalAmount={currentReceipt.subtotalAmount}
-            discountAmount={currentReceipt.discountAmount}
-            totalAmount={currentReceipt.totalAmount}
-            dueAmount={currentReceipt.dueAmount}
-            notes={currentReceipt.footerNote}
-            footerBanner={currentReceipt.footerNote}
-        />
+        <div className="min-w-0 overflow-hidden wrap-anywhere">
+            <ReceiptTemplate
+                id="post-payment-receipt"
+                gymName={currentReceipt.gymName}
+                logoUrl={currentReceipt.logoUrl}
+                showLogo={currentReceipt.showLogo}
+                address={currentReceipt.address}
+                phone={currentReceipt.phone}
+                gstNumber={currentReceipt.gstNumber}
+                receiptNumber={currentReceipt.receiptNumber}
+                receiptDate={currentReceipt.receiptDate}
+                paymentMode={currentReceipt.paymentMode}
+                validUntil={currentReceipt.validUntil}
+                memberName={currentReceipt.memberName}
+                memberPhone={currentReceipt.memberPhone}
+                memberEmail={currentReceipt.memberEmail}
+                items={currentReceipt.items}
+                subtotalAmount={currentReceipt.subtotalAmount}
+                discountAmount={currentReceipt.discountAmount}
+                totalAmount={currentReceipt.totalAmount}
+                dueAmount={currentReceipt.dueAmount}
+                notes={currentReceipt.footerNote}
+                footerBanner={currentReceipt.footerNote}
+            />
+        </div>
     )
 
     if (isPrinting && typeof document !== 'undefined') {
         return createPortal(
-            <div className="print-only-root">
+            <div className="print-only-root min-w-0 overflow-hidden">
                 {receiptNode}
             </div>,
             document.body
@@ -357,21 +353,21 @@ function PostPaymentDialogContent({
             aria-labelledby="post-payment-dialog-title"
             className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-xs p-3 sm:p-6 overflow-y-auto"
         >
-            <div className="w-full max-w-3xl bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-auto">
+            <div className="w-full max-w-3xl min-w-0 bg-white dark:bg-slate-900 text-slate-900 dark:text-white rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl overflow-hidden my-auto">
                 {/* Header */}
-                <div className="flex items-center justify-between px-5 py-4 border-b border-slate-200 dark:border-slate-800">
-                    <div className="flex items-center gap-2.5">
+                <div className="flex items-center justify-between gap-3 px-5 py-4 border-b border-slate-200 dark:border-slate-800">
+                    <div className="flex items-center gap-2.5 min-w-0">
                         <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400 shrink-0" />
-                        <div>
+                        <div className="min-w-0">
                             <h2
                                 id="post-payment-dialog-title"
-                                className="text-sm sm:text-base font-bold"
+                                className="text-sm sm:text-base font-bold wrap-break-word"
                             >
                                 {mode === 'reshare'
                                     ? `Receipt • ${currentReceipt.receiptNumber}`
                                     : 'Payment Recorded - Receipt Ready'}
                             </h2>
-                            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">
+                            <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 break-all">
                                 {currentReceipt.memberName} • {currentReceipt.receiptNumber}
                             </p>
                         </div>
@@ -381,15 +377,15 @@ function PostPaymentDialogContent({
                         type="button"
                         onClick={onClose}
                         aria-label="Close dialog"
-                        className="p-1.5 rounded-lg text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
+                        className="p-1.5 rounded-lg shrink-0 text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer"
                     >
                         <X className="w-5 h-5" />
                     </button>
                 </div>
 
                 {/* Receipt Sheet */}
-                <div className="p-4 sm:p-6 bg-slate-100 dark:bg-slate-950/70 max-h-[70vh] overflow-y-auto">
-                    <div className="max-w-2xl mx-auto">
+                <div className="p-4 sm:p-6 bg-slate-100 dark:bg-slate-950/70 max-h-[70vh] overflow-y-auto overflow-x-hidden">
+                    <div className="max-w-2xl mx-auto min-w-0">
                         {receiptNode}
                     </div>
                 </div>

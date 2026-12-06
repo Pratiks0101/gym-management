@@ -7,7 +7,7 @@ import { CheckCircle2, UserCheck, Clock } from 'lucide-react'
 
 type CheckInLog = {
     id: string
-    check_in_time: string
+    check_in_time: string | null | undefined
     members: {
         full_name: string
         phone: string
@@ -19,9 +19,24 @@ type RecentCheckInProps = {
     initialLogs?: CheckInLog[]
 }
 
-export function RecentCheckIn({ gymId, initialLogs = [] }: RecentCheckInProps) {
+const emptyLogs: CheckInLog[] = []
+
+function formatCheckInClock(value: string | null | undefined): string {
+    if (!value) return '--:--'
+    const parsed = new Date(value)
+    if (Number.isNaN(parsed.getTime())) return '--:--'
+    return format(parsed, 'hh:mm a')
+}
+
+export function RecentCheckIn({ gymId, initialLogs = emptyLogs }: RecentCheckInProps) {
     const [logs, setLogs] = useState<CheckInLog[]>(initialLogs)
     const [loading] = useState(false)
+    const [previousInitialLogs, setPreviousInitialLogs] = useState(initialLogs)
+
+    if (previousInitialLogs !== initialLogs) {
+        setPreviousInitialLogs(initialLogs)
+        setLogs(initialLogs)
+    }
 
     const fetchLogs = useCallback(async () => {
         if (!gymId) return
@@ -111,7 +126,7 @@ export function RecentCheckIn({ gymId, initialLogs = [] }: RecentCheckInProps) {
                             </div>
                             <span className="text-[10px] font-medium text-indigo-600 dark:text-indigo-400 bg-indigo-50 dark:bg-indigo-950/50 px-2 py-1 rounded-md flex items-center gap-1">
                                 <Clock className="w-3 h-3" />
-                                {format(new Date(log.check_in_time), 'hh:mm a')}
+                                {formatCheckInClock(log.check_in_time)}
                             </span>
                         </div>
                     ))}

@@ -1,13 +1,15 @@
 import { getPaymentLogs } from "@/app/actions/payments"
+import { getAuthGymContext } from "@/lib/supabase/auth-context"
 import PaymentSort from "@/components/PaymentSort" 
 import { redirect } from "next/navigation"
 
 export default async function PaymentsPage() {
-    const { data: payments = [], error } = await getPaymentLogs()
+    const { user, gym, role } = await getAuthGymContext()
+    if (!user) redirect('/login')
+    if (!gym || !role) redirect('/access-pending')
+    if (role !== 'owner') redirect('/dashboard')
 
-    if (error === "Unauthorized") {
-        redirect("/error") 
-    }
+    const { data: payments = [], error } = await getPaymentLogs()
 
     if (error) {
         console.error("Payment logs load error:", error)
@@ -15,6 +17,7 @@ export default async function PaymentsPage() {
 
     const normalizedPayments = payments.map((p) => ({
         ...p,
+        staff: Array.isArray(p.staff) ? (p.staff[0] ?? null) : p.staff,
         members: Array.isArray(p.members) ? (p.members[0] ?? null) : p.members,
     }))
 

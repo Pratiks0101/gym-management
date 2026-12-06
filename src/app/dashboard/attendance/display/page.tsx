@@ -1,4 +1,4 @@
-import { createClient } from "@/lib/supabase/server"
+import { getAuthGymContext } from "@/lib/supabase/auth-context"
 import { createAdminClient } from "@/lib/supabase/admin"
 import { redirect } from "next/navigation"
 import { DeskDisplayClient } from "@/components/DeskDisplayClient"
@@ -10,18 +10,9 @@ function createSessionValues() {
 }
 
 export default async function DeskDisplayPage() {
-    const supabase = await createClient()
-
-    const { data: { user } } = await supabase.auth.getUser()
+    const { user, gym, role } = await getAuthGymContext()
     if (!user) redirect('/login')
-
-    const { data: gym } = await supabase
-        .from('gyms')
-        .select('id')
-        .eq('owner_id', user.id)
-        .maybeSingle()
-
-    if (!gym) return <div className="p-6 text-slate-400">Gym not found.</div>
+    if (!gym || !role) redirect('/access-pending')
 
 
     const adminSupabase = createAdminClient()
@@ -29,11 +20,15 @@ export default async function DeskDisplayPage() {
     const initialToken = `gym_${gym.id}_${timestamp}_${randomSalt}`
     const expiresAt = new Date(timestamp + 5 * 60 * 1000).toISOString()
 
-    await adminSupabase.from('qr_sessions').insert({
+    const {error } = await adminSupabase.from('qr_sessions').insert({
         gym_id: gym.id,
         token: initialToken,
         expires_at: expiresAt,
     })
+
+    if (error) {
+        console.error('[DeskDispplayPage qr_sessions insert error]:', error.message)
+    }
 
     return <DeskDisplayClient gymId={gym.id} initialToken={initialToken} />
 }

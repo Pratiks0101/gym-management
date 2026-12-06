@@ -1,7 +1,7 @@
 'use client'
 
 import Image from 'next/image'
-import { useState, useMemo } from 'react'
+import { useState, useMemo, type ComponentProps } from 'react'
 import { useRouter } from 'next/navigation'
 import { AlertTriangle, MessageCircle, Search, X } from 'lucide-react'
 import { generateMembershipRenewalReminderLink } from '@/lib/whatsapp'
@@ -29,7 +29,7 @@ type ExpiredMember = {
 type ExpiredProps = {
     expiredMembers: ExpiredMember[]
     gymName?: string
-    plans: React.ComponentProps<typeof RenewMemberModal>['plans']
+    plans: ComponentProps<typeof RenewMemberModal>['plans']
 }
 
 export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', plans }: ExpiredProps) {
@@ -39,12 +39,10 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
     const [receiptOpen, setReceiptOpen] = useState(false)
     const [receiptData, setReceiptData] = useState<PostPaymentReceiptData | null>(null)
 
-    // Check if items are more than 5 (i.e., container will become scrollable)
     const isScrollable = expiredMembers.length > 5
 
-    // Filter items based on search query for name or phone
-    const filteredExpired = useMemo(() =>{
-        if(!searchQuery.trim()) return expiredMembers
+    const filteredExpired = useMemo(() => {
+        if (!searchQuery.trim()) return expiredMembers
         const q = searchQuery.toLowerCase()
         return expiredMembers.filter((sub) => {
             const fullName = sub.full_name || sub.members?.full_name || ''
@@ -71,7 +69,6 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
                 </div>
             ) : (
                 <div className="space-y-3">
-                    {/* Render Search Bar ONLY if items exceed 5 (scrollable condition) */}
                     {isScrollable && (
                         <div className="relative">
                             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -82,9 +79,9 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
                                 onChange={(e) => setSearchQuery(e.target.value)}
                                 className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl pl-10 pr-9 py-2 text-xs text-slate-900 dark:text-white placeholder-slate-400 focus:outline-none focus:ring-2 focus:ring-rose-500 transition"
                             />
-                            {/* Clear search button */}
                             {searchQuery && (
                                 <button
+                                    type="button"
                                     onClick={() => setSearchQuery('')}
                                     className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                                 >
@@ -94,47 +91,44 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
                         </div>
                     )}
 
-                    {/* Scrollbar Container */}
                     <div className="max-h-87.5 overflow-y-auto pr-1 divide-y divide-slate-100 dark:divide-slate-800">
-                        {/* Fallback if search returns no matches */}
                         {filteredExpired.length === 0 ? (
                             <p className="text-xs text-slate-400 text-center py-4">No matching members found.</p>
                         ) : (
-                            /* Map through filtered items instead of raw expiredMembers */
                             filteredExpired.map((sub) => {
                                 const fullName = sub.full_name || sub.members?.full_name || 'Member'
                                 const phone = sub.phone || sub.members?.phone || ''
                                 const photoUrl = sub.members?.photo_url
                                 const planName = sub.plan_name || sub.membership_plans?.plan_name || sub.plans?.name || 'Standard Plan'
-                                // const formattedDate = new Date(sub.end_date).toLocaleDateString('en-IN')
                                 const formattedDate = formatIsoToDDMMYYYY(sub.end_date)
+                                const rowKey = String(sub.member_id ?? sub.members?.id ?? sub.id ?? '')
 
                                 const whatsappUrl = generateMembershipRenewalReminderLink({
-                                    phone: phone,
+                                    phone,
                                     memberName: fullName,
-                                    planName: planName,
+                                    planName,
                                     expiryDate: formattedDate,
-                                    gymName: gymName
+                                    gymName,
                                 })
 
                                 const memberObj = {
                                     id: String(sub.members?.id ?? sub.member_id ?? sub.id ?? ''),
                                     full_name: fullName,
-                                    phone: phone,
+                                    phone,
                                     valid_till: sub.end_date,
-                                    subscriptions: sub.end_date ? [{ end_date: sub.end_date }] : []
+                                    subscriptions: sub.end_date ? [{ end_date: sub.end_date }] : [],
                                 }
 
                                 return (
-                                    <div key={sub.id} className="py-3 flex items-center justify-between gap-2 sm:gap-3">
+                                    <div key={rowKey} className="py-3 flex items-center justify-between gap-2 sm:gap-3">
                                         <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                                             {photoUrl ? (
-                                                <Image 
-                                                    src={photoUrl} 
-                                                    alt={fullName} 
-                                                    width={36} 
-                                                    height={36} 
-                                                    className="w-9 h-9 rounded-full object-cover border border-rose-200 dark:border-rose-900 shrink-0" 
+                                                <Image
+                                                    src={photoUrl}
+                                                    alt={fullName}
+                                                    width={36}
+                                                    height={36}
+                                                    className="w-9 h-9 rounded-full object-cover border border-rose-200 dark:border-rose-900 shrink-0"
                                                 />
                                             ) : (
                                                 <div className="w-9 h-9 rounded-full bg-rose-50 dark:bg-rose-950/60 font-bold text-xs flex items-center justify-center text-rose-700 dark:text-rose-300 border border-rose-200 dark:border-rose-800 shrink-0">
@@ -153,8 +147,7 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
 
                                         <div className="flex items-center gap-2 shrink-0">
                                             <div className="flex items-center gap-1.5 shrink-0">
-                                                {/* WhatsApp Remind */}
-                                                <a 
+                                                <a
                                                     href={whatsappUrl}
                                                     target="_blank"
                                                     rel="noopener noreferrer"
@@ -165,12 +158,11 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
                                                     <MessageCircle className="w-3.5 h-3.5 fill-emerald-600 dark:fill-emerald-400 text-transparent" />
                                                 </a>
 
-                                                {/* Renew Modal */}
-                                                <RenewMemberModal 
-                                                    member={memberObj} 
-                                                    plans={plans} 
+                                                <RenewMemberModal
+                                                    member={memberObj}
+                                                    plans={plans}
                                                     showText={true}
-                                                    onSuccess ={(receipt) => {
+                                                    onSuccess={(receipt) => {
                                                         setReceiptData(receipt)
                                                         setReceiptOpen(true)
                                                     }}
@@ -184,7 +176,7 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
                     </div>
                 </div>
             )}
-            <PostPaymentDialog 
+            <PostPaymentDialog
                 open={receiptOpen}
                 onClose={() => {
                     setReceiptOpen(false)
