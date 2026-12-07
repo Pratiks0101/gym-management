@@ -1,11 +1,11 @@
-import { Suspense } from 'react'
+import { cache, Suspense } from 'react'
 import { createClient } from '@/lib/supabase/server'
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
 import { redirect } from 'next/navigation'
 import Link from 'next/link'
 import { Sparkles, UserCheck, QrCode, Users, AlertCircle } from 'lucide-react'
 import { getExpiringSubscriptions, getExpiredSubscriptions, getPendingDues } from '../actions/whatsapp'
-import { getMonthlyRevenueTrend, getWeeklyAttendanceTrend } from '../actions/charts'
+import { getCachedDashboardMetrics } from '../actions/charts'
 import { getMembershipPlans } from '../actions/plans'
 
 // UI Components & Skeletons
@@ -21,65 +21,37 @@ import { PendingDuesCard } from '@/components/dashboard/PendingDuesCard'
 import { KpiCardsSkeleton, WidgetSkeleton } from '@/components/dashboard/Skeletons'
 import { getLocalTodayIso } from '@/lib/dates'
 
-function getDayBoundsIso(isoDate: string) {
-    const startIso = new Date(`${isoDate}T00:00:00+05:30`).toISOString()
-    const endIso = new Date(`${isoDate}T23:59:59.999+05:30`).toISOString()
-    return { startIso, endIso }
-}
-
-function getMonthStartIso(isoDate: string) {
-    const monthPrefix = isoDate.slice(0, 7)
-    return new Date(`${monthPrefix}-01T00:00:00+05:30`).toISOString()
-}
+const getCachedPendingDues = cache(async (gymId: string) => {
+    return getPendingDues(gymId)
+})
 
 // Owner-only KPI Section (includes Monthly Revenue & Total Pending Dues)
-async function OwnerKpiSection({ gymId }: { gymId: string }) {
-    const supabase = await createClient()
-
-    const todayIso = getLocalTodayIso()
-    const { startIso: todayStart } = getDayBoundsIso(todayIso)
-    const firstDayOfMonth = getMonthStartIso(todayIso)
-
-    const [
-        { count: activeMembersCount },
-        { count: todayAttendanceCount },
-        { data: monthlyPayments },
-        pendingDues
-    ] = await Promise.all([
-        supabase.from('members').select('*', { count: 'exact', head: true }).eq('gym_id', gymId),
-        supabase.from('attendance').select('*', { count: 'exact', head: true }).eq('gym_id', gymId).gte('check_in_time', todayStart),
-        supabase.from('payments').select('amount_paid').eq('gym_id', gymId).gte('created_at', firstDayOfMonth),
-        getPendingDues(gymId)
+async function OwnerKpiSection({ gymId, todayIso }: { gymId: string; todayIso: string }) {
+    const [metrics, pendingDues] = await Promise.all([
+        getCachedDashboardMetrics(gymId, todayIso),
+        getCachedPendingDues(gymId),
     ])
 
-    const totalMonthlyRevenue = monthlyPayments?.reduce((sum, p) => sum + Number(p.amount_paid || 0), 0) || 0
-    const totalPendingDues = pendingDues.reduce((sum, sub) => sum + Number(sub.due_amount || 0), 0)
+    const totalPendingDues = pendingDues.reduce(
+        (sum, sub) => sum + Number(sub.due_amount || 0),
+        0
+    )
 
     return (
         <KpiStatsCards
-            totalActive={activeMembersCount || 0}
-            totalMonthlyRevenue={totalMonthlyRevenue}
-            todayCount={todayAttendanceCount || 0}
+            totalActive={metrics.activeMembersCount}
+            totalMonthlyRevenue={metrics.monthlyRevenue}
+            todayCount={metrics.todayAttendanceCount}
             totalPendingDues={totalPendingDues}
         />
     )
 }
 
 // Trainer Floor KPI Section (Counts only - zero revenue or ledger totals)
-async function TrainerKpiSection({ gymId }: { gymId: string }) {
-    const supabase = await createClient()
-
-    const todayIso = getLocalTodayIso()
-    const { startIso: todayStart } = getDayBoundsIso(todayIso)
-
-    const [
-        { count: activeMembersCount },
-        { count: todayAttendanceCount },
-        pendingDues
-    ] = await Promise.all([
-        supabase.from('members').select('*', { count: 'exact', head: true }).eq('gym_id', gymId),
-        supabase.from('attendance').select('*', { count: 'exact', head: true }).eq('gym_id', gymId).gte('check_in_time', todayStart),
-        getPendingDues(gymId)
+async function TrainerKpiSection({ gymId, todayIso }: { gymId: string; todayIso: string }) {
+    const [metrics, pendingDues] = await Promise.all([
+        getCachedDashboardMetrics(gymId, todayIso),
+        getCachedPendingDues(gymId),
     ])
 
     return (
@@ -87,7 +59,7 @@ async function TrainerKpiSection({ gymId }: { gymId: string }) {
             <div className='rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex items-center justify-between'>
                 <div>
                     <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Total Members</p>
-                    <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{activeMembersCount || 0}</p>
+                    <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{metrics.activeMembersCount}</p>
                 </div>
                 <div className="h-10 w-10 rounded-xl bg-emerald-50 dark:bg-emerald-950 flex items-center justify-center text-emerald-600 dark:text-emerald-400">
                     <Users className="w-5 h-5" />
@@ -97,7 +69,7 @@ async function TrainerKpiSection({ gymId }: { gymId: string }) {
             <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 flex items-center justify-between">
                 <div>
                     <p className="text-xs font-medium text-slate-500 dark:text-slate-400">Today&apos;s Check-ins</p>
-                    <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{todayAttendanceCount || 0}</p>
+                    <p className="text-2xl font-black text-slate-900 dark:text-white mt-1">{metrics.todayAttendanceCount}</p>
                 </div>
                 <div className="h-10 w-10 rounded-xl bg-blue-50 dark:bg-blue-950 flex items-center justify-center text-blue-600 dark:text-blue-400">
                     <UserCheck className="w-5 h-5" />
@@ -117,32 +89,32 @@ async function TrainerKpiSection({ gymId }: { gymId: string }) {
     )
 }
 
-// Charts Async Section (Optimized Parallel Fetch)
-async function ChartsSection({ gymId, isOwner }: { gymId: string, isOwner: boolean }) {
-    const USE_DUMMY_DATA = false
-    const supabase = await createClient()
-
-    const [revenueData, weeklyAttendanceData, activeMembersRes] = await Promise.all([
-        isOwner ? getMonthlyRevenueTrend(gymId, USE_DUMMY_DATA) : Promise.resolve([]),
-        getWeeklyAttendanceTrend(gymId, USE_DUMMY_DATA),
-        supabase.from('members').select('*', { count: 'exact', head: true }).eq('gym_id', gymId)
-    ])
-
-    const activeMembersCount = activeMembersRes.count || 0
-    const lastDayItem = weeklyAttendanceData[weeklyAttendanceData.length - 1] as { total?: number; count?: number } | undefined
-    const todayCount = lastDayItem?.total ?? lastDayItem?.count ?? 0
-    const dynamicExpectedCount = activeMembersCount > 0 ? activeMembersCount : 10
+// Charts Async Section (Single RPC Fetch)
+async function ChartsSection({
+    gymId,
+    isOwner,
+    todayIso,
+}: {
+    gymId: string
+    isOwner: boolean
+    todayIso: string
+}) {
+    const metrics = await getCachedDashboardMetrics(gymId, todayIso)
+    const dynamicExpectedCount = metrics.activeMembersCount > 0 ? metrics.activeMembersCount : 10
 
     return (
         <div className="space-y-8">
-            {isOwner && <DashboardCharts data={revenueData} />}
+            {isOwner && <DashboardCharts data={metrics.revenueTrend} />}
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 my-6">
                 <div className="lg:col-span-5">
-                    <TodayAttendanceWidget todayCount={todayCount} expectedCount={dynamicExpectedCount} />
+                    <TodayAttendanceWidget
+                        todayCount={metrics.todayAttendanceCount}
+                        expectedCount={dynamicExpectedCount}
+                    />
                 </div>
                 <div className="lg:col-span-7">
-                    <WeeklyAttendanceChart data={weeklyAttendanceData} />
+                    <WeeklyAttendanceChart data={metrics.weeklyAttendanceTrend} />
                 </div>
             </div>
         </div>
@@ -150,11 +122,11 @@ async function ChartsSection({ gymId, isOwner }: { gymId: string, isOwner: boole
 }
 
 // Combined subscriptions section (avoid duplicate getMembershipPlans() query)
-async function SubscriptionsAlertSection({ gymId, gymName }: { gymId: string, gymName: string }) {
+async function SubscriptionsAlertSection({ gymId, gymName }: { gymId: string; gymName: string }) {
     const [expiringSoon, expiredMembers, plansResult] = await Promise.all([
         getExpiringSubscriptions(gymId),
         getExpiredSubscriptions(gymId),
-        getMembershipPlans()
+        getMembershipPlans(),
     ])
 
     const activePlans = (plansResult.data || []).filter((p) => p.is_active ?? true)
@@ -167,8 +139,16 @@ async function SubscriptionsAlertSection({ gymId, gymName }: { gymId: string, gy
     )
 }
 
-async function PendingDuesSection({ gymId, gymName, isOwner }: { gymId: string, gymName: string, isOwner: boolean }) {
-    const pendingDues = await getPendingDues(gymId)
+async function PendingDuesSection({
+    gymId,
+    gymName,
+    isOwner,
+}: {
+    gymId: string
+    gymName: string
+    isOwner: boolean
+}) {
+    const pendingDues = await getCachedPendingDues(gymId)
     const normalizedDues = pendingDues.map((due) => ({
         ...due,
         members: due.members
@@ -199,6 +179,7 @@ export default async function DashboardPage() {
     if (!gym || !role) redirect('/access-pending')
 
     const isOwner = role === 'owner'
+    const todayIso = getLocalTodayIso()
 
     return (
         <div className="space-y-8 max-w-7xl mx-auto p-2 sm:p-6">
@@ -235,16 +216,16 @@ export default async function DashboardPage() {
 
             <Suspense fallback={<KpiCardsSkeleton />}>
                 {isOwner ? (
-                    <OwnerKpiSection gymId={gym.id} />
+                    <OwnerKpiSection gymId={gym.id} todayIso={todayIso} />
                 ) : (
-                    <TrainerKpiSection gymId={gym.id} />
+                    <TrainerKpiSection gymId={gym.id} todayIso={todayIso} />
                 )}
             </Suspense>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
                 <div className="lg:col-span-2 space-y-8">
                     <Suspense fallback={<WidgetSkeleton />}>
-                        <ChartsSection gymId={gym.id} isOwner={isOwner} />
+                        <ChartsSection gymId={gym.id} isOwner={isOwner} todayIso={todayIso} />
                     </Suspense>
 
                     <Suspense fallback={<WidgetSkeleton />}>

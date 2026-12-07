@@ -18,25 +18,36 @@ export default async function StaffPage() {
         .order('created_at', { ascending: false })
 
     const rawRows = data || []
-
-    // Fetch login email for each linked auth user in parallel
-    const emailEntries = await Promise.all(
-        rawRows.map(async (row) => {
-            if (!row.user_id) return [String(row.id), null] as const
-            const { data: authData } = await adminClient.auth.admin.getUserById(String(row.user_id))
-            return [String(row.id), authData?.user?.email ?? null] as const
-        })
+    const neededUserIds = new Set(
+        rawRows
+            .map((row) => (row.user_id ? String(row.user_id) : null))
+            .filter((id): id is string => Boolean(id))
     )
-    const emailByStaffId = new Map<string, string | null>(emailEntries)
+
+    const emailByUserId = new Map<string, string | null>()
+    if (neededUserIds.size > 0) {
+        const { data: usersPage, error: usersError } = await adminClient.auth.admin.listUsers({
+            page: 1,
+            perPage: 1000,
+        })
+        if (!usersError && usersPage?.users) {
+            for (const authUser of usersPage.users) {
+                if (neededUserIds.has(authUser.id)) {
+                    emailByUserId.set(authUser.id, authUser.email ?? null)
+                }
+            }
+        }
+    }
 
     const staffList: StaffMemberRow[] = rawRows.map((row) => {
         const id = String(row.id)
+        const userId = row.user_id ? String(row.user_id) : null
         return {
             id,
             gym_id: String(row.gym_id),
-            user_id: row.user_id ? String(row.user_id) : null,
+            user_id: userId,
             full_name: String(row.full_name || ''),
-            email: emailByStaffId.get(id) ?? null,
+            email: userId ? (emailByUserId.get(userId) ?? null) : null,
             phone: row.phone ? String(row.phone) : null,
             role: row.role ? String(row.role) : 'trainer',
             specialization: row.specialization ? String(row.specialization) : null,

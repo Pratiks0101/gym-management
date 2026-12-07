@@ -1,5 +1,6 @@
 'use server'
 
+import { cache } from "react"
 import { getAuthGymContext } from "@/lib/supabase/auth-context"
 import { revalidatePath } from "next/cache"
 
@@ -18,24 +19,31 @@ async function requireGymContext() {
     }
 }
 
+const fetchCachedPlansForGym = cache(async (gymId: string) => {
+    const { supabase } = await getAuthGymContext()
+    const { data: plans, error } = await supabase
+        .from('membership_plans')
+        .select('id, gym_id, plan_name, price, duration_months, is_active, created_at')
+        .eq('gym_id', gymId)
+        .order('created_at', { ascending: false })
+
+    return { plans: plans || [], error }
+})
+
 export async function getMembershipPlans() {
     const ctx = await requireGymContext()
     if ('error' in ctx) {
         return { success: false, data: [], error: ctx.error }
     }
 
-    const { data: plans, error } = await ctx.supabase
-        .from('membership_plans')
-        .select('*')
-        .eq('gym_id', ctx.gymId)
-        .order('created_at', { ascending: false })
+    const { plans, error } = await fetchCachedPlansForGym(ctx.gymId)
 
     if (error) {
         console.error('[Fetch Plans Error]:', error)
         return { success: false, data: [], error: error.message }
     }
 
-    return { success: true, data: plans || [], error: null }
+    return { success: true, data: plans, error: null }
 }
 
 // Create new membership plan (Owner only)

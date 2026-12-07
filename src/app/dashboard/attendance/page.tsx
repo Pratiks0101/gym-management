@@ -7,12 +7,12 @@ export default async function AttendancePage() {
     const { supabase, user, gym, role } = await getAuthGymContext()
     if (!user) redirect('/login')
     if (!gym || !role) redirect('/access-pending')
-    
+
     const todayStr = getLocalTodayIso()
     const startOfDayIso = new Date(`${todayStr}T00:00:00+05:30`).toISOString()
 
-    // Parallel fetch: Members, Today's Check-ins, AND Initial Recent Logs directly on server
-    const [membersRes, attendanceRes, recentLogsRes] = await Promise.all([
+    // Parallel fetch: Members AND Today's Attendance (used for both checked-in set & recent logs)
+    const [membersRes, todayAttendanceRes] = await Promise.all([
         supabase
             .from('members')
             .select('id, full_name, phone, status')
@@ -20,30 +20,45 @@ export default async function AttendancePage() {
             .order('full_name', { ascending: true }),
         supabase
             .from('attendance')
-            .select('member_id')
-            .eq('gym_id', gym.id)
-            .gte('check_in_time', startOfDayIso),
-        supabase
-            .from('attendance')
-            .select('id, check_in_time, members(full_name, phone)')
+            .select('id, member_id, check_in_time, members(full_name, phone)')
             .eq('gym_id', gym.id)
             .gte('check_in_time', startOfDayIso)
-            .order('check_in_time', { ascending: false })
-            .limit(10)
+            .order('check_in_time', { ascending: false }),
     ])
 
     const initialMembers = membersRes.data || []
-    const initialCheckedIn = attendanceRes.data ? attendanceRes.data.map(a => a.member_id) : []
-    const initialLogs = (recentLogsRes.data || []).flatMap(log => {
-        const member = Array.isArray(log.members) ? log.members[0] : log.members
-        return member ? [{ ...log, members: member }] : []
-    })
+    const attendanceRows = todayAttendanceRes.data || []
+
+    const checkedInSet = new Set<string>()
+    const initialLogs: Array<{
+        id: string
+        check_in_time: string
+        members: { full_name: string; phone: string }
+    }> = []
+
+    for (const row of attendanceRows) {
+        if (row.member_id) {
+            checkedInSet.add(String(row.member_id))
+        }
+        if (initialLogs.length < 10) {
+            const member = Array.isArray(row.members) ? row.members[0] : row.members
+            if (member) {
+                initialLogs.push({
+                    id: row.id,
+                    check_in_time: row.check_in_time,
+                    members: { ...member, phone: member.phone ?? '' },
+                })
+            }
+        }
+    }
+
+    const initialCheckedIn = Array.from(checkedInSet)
 
     return (
-        <AttendanceClientView 
-            gymId={gym.id} 
-            initialMembers={initialMembers} 
-            initialCheckedIn={initialCheckedIn} 
+        <AttendanceClientView
+            gymId={gym.id}
+            initialMembers={initialMembers}
+            initialCheckedIn={initialCheckedIn}
             initialLogs={initialLogs}
         />
     )

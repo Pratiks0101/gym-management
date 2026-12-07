@@ -34,16 +34,15 @@ function formatReceiptDate(isoOrDate: string | Date): string {
 }
 
 export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error: string | null }> {
-    const { supabase, user, gym, role} = await getAuthGymContext()
+    const { supabase, user, gym, role } = await getAuthGymContext()
 
     if (!user) return { data: [], error: "Unauthorized" }
-
     if (!gym) return { data: [], error: "Gym not found" }
+    if (role !== 'owner') return { data: [], error: "Unauthorized: Only gym owners can access payment logs" }
 
-    const isOwner = role === 'owner'
-    if (!isOwner) return { data: [], error: "Unauthorized: Only gym owners can access payment logs" }
+    const isGymOnboarded = Boolean(gym.is_onboarded)
 
-    const { data: payments, error } = await supabase
+    const paymentsQuery = supabase
         .from('payments')
         .select(`
             id,
@@ -74,16 +73,26 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error:
         `)
         .eq('gym_id', gym.id)
         .order('created_at', { ascending: false })
-    
+
+    const [{ data: payments, error }, receiptRes] = await Promise.all([
+        paymentsQuery,
+        isGymOnboarded
+            ? supabase
+                .from('receipt_settings')
+                .select('gym_name, logo_url, show_logo, address, phone, gst_number, receipt_prefix, footer_note')
+                .eq('gym_id', gym.id)
+                .maybeSingle()
+            : Promise.resolve({ data: null, error: null }),
+    ])
+
     if (error) {
         console.error('[Fetch Payments Error]:', error)
         return { data: [], error: error.message }
     }
 
     const rows = payments || []
-    const isGymOnboarded = Boolean(gym.is_onboarded)
 
-    if(!isGymOnboarded) {
+    if (!isGymOnboarded) {
         return {
             data: rows.map((p) => ({
                 ...p,
@@ -95,16 +104,10 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error:
         }
     }
 
-    const { data: receiptSettings } = await supabase
-        .from('receipt_settings')
-        .select('*')
-        .eq('gym_id', gym.id)
-        .maybeSingle()
-        
+    const receiptSettings = receiptRes?.data ?? null
     const prefix = (receiptSettings?.receipt_prefix || 'RCP-').trim().toUpperCase()
     const totalCount = rows.length
 
-    // Rows are ordered newest-first; assign sequential numbers in chronological order
     const enriched: PaymentLogItem[] = rows.map((p, index) => {
         const staffObj = Array.isArray(p.staff) ? (p.staff[0] ?? null) : p.staff
         const memberObj = Array.isArray(p.members) ? (p.members[0] ?? null) : p.members
@@ -112,7 +115,7 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error:
         const subObj = Array.isArray(rawSub) ? (rawSub[0] ?? null) : rawSub
         const rawPlan = subObj?.membership_plans
         const planObj = Array.isArray(rawPlan) ? (rawPlan[0] ?? null) : rawPlan
-        
+
         const seqNumber = totalCount - index
         const datePart = typeof p.created_at === 'string' ? p.created_at.slice(0, 10) : ''
         const ym = /^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart.slice(0, 7).replace('-', '') : ''
@@ -160,5 +163,5 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[], error:
         }
     })
 
-    return { data: enriched || [], error: null }
+    return { data: enriched, error: null }
 }

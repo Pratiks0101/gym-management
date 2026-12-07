@@ -6,6 +6,10 @@ export async function proxy(request: NextRequest) {
         request,
     })
 
+    if (request.method === 'POST') {
+        return supabaseResponse
+    }
+
     const supabase = createServerClient(
         process.env.NEXT_PUBLIC_SUPABASE_URL!,
         process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
@@ -27,7 +31,7 @@ export async function proxy(request: NextRequest) {
         }
     )
 
-    // Auth session refresh check
+    // refresh session on page navigations (GET/HEAD)
     await supabase.auth.getUser()
 
     return supabaseResponse
