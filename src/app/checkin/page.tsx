@@ -12,6 +12,7 @@ type RememberedMember = {
 }
 
 const STORAGE_PREFIX = 'gym_remembered_member_'
+const COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 30 // 30 days
 
 function maskPhone(phone: string): string {
     const digits = phone.replace(/\D/g, '')
@@ -19,53 +20,96 @@ function maskPhone(phone: string): string {
     return `${'•'.repeat(digits.length - 4)}${digits.slice(-4)}`
 }
 
+function isValidRememberedMember(value: unknown): value is RememberedMember {
+    if (!value || typeof value !== 'object') return false
+    const candidate = value as Record<string, unknown>
+    return (
+        typeof candidate.phone === 'string' &&
+        candidate.phone.length > 0 &&
+        typeof candidate.fullName === 'string' &&
+        candidate.fullName.length > 0
+    )
+}
+
+function readMemberFromCookie(key: string): RememberedMember | null {
+    if (typeof document === 'undefined' || !document.cookie) return null
+    const encodedKey = `${encodeURIComponent(key)}=`
+    const parts = document.cookie.split(';')
+    for (const rawPart of parts) {
+        const part = rawPart.trim()
+        if (part.startsWith(encodedKey)) {
+            const rawVal = part.slice(encodedKey.length)
+            try {
+                const decoded = decodeURIComponent(rawVal)
+                const parsed: unknown = JSON.parse(decoded)
+                if (isValidRememberedMember(parsed)) {
+                    return {
+                        memberId: typeof parsed.memberId === 'string' ? parsed.memberId : '',
+                        fullName: parsed.fullName,
+                        phone: parsed.phone,
+                    }
+                }
+            } catch {
+                return null
+            }
+        }
+    }
+    return null
+}
+
+function writeMemberToCookie(key: string, member: RememberedMember) {
+    if (typeof document === 'undefined') return
+    try {
+        const encodedVal = encodeURIComponent(JSON.stringify(member))
+        const isHttps = typeof window !== 'undefined' && window.location.protocol === 'https:'
+        const secureAttr = isHttps ? '; Secure' : ''
+        document.cookie = `${encodeURIComponent(key)}=${encodedVal}; Max-Age=${COOKIE_MAX_AGE_SECONDS}; path=/; SameSite=Lax${secureAttr}`
+    } catch {
+        // Ignore cookie errors in restricted webviews
+    }
+}
+
 function readRememberedMember(gymId: string | null): RememberedMember | null {
     if (typeof window === 'undefined' || !gymId) return null
+    const key = `${STORAGE_PREFIX}${gymId}`
+
     try {
-        const raw = window.localStorage.getItem(`${STORAGE_PREFIX}${gymId}`)
-        if (!raw) return null
-        const parsed = JSON.parse(raw) as RememberedMember
-        if (parsed?.phone && parsed?.fullName) {
-            return parsed
+        const raw = window.localStorage.getItem(key)
+        if (raw) {
+            const parsed: unknown = JSON.parse(raw)
+            if (isValidRememberedMember(parsed)) {
+                return {
+                    memberId: typeof parsed.memberId === 'string' ? parsed.memberId : '',
+                    fullName: parsed.fullName,
+                    phone: parsed.phone,
+                }
+            }
         }
-        return null
     } catch {
-        return null
+        // Fallback to cookie if localStorage throws or is blocked
     }
+
+    return readMemberFromCookie(key)
 }
 
 function writeRememberedMember(gymId: string | null, member: RememberedMember) {
     if (typeof window === 'undefined' || !gymId) return
+    const key = `${STORAGE_PREFIX}${gymId}`
+
     try {
-        window.localStorage.setItem(`${STORAGE_PREFIX}${gymId}`, JSON.stringify(member))
+        window.localStorage.setItem(key, JSON.stringify(member))
     } catch {
         // Ignore storage quota / privacy mode errors
     }
+
+    writeMemberToCookie(key, member)
 }
 
-export default function MobileCheckInPage() {
-    const search = useSyncExternalStore(
-        (onChange) => {
-            window.addEventListener('popstate', onChange)
-            return () => window.removeEventListener('popstate', onChange)
-        },
-        () => window.location.search,
-        () => ''
-    )
-    const isLoaded = useSyncExternalStore(() => () => {}, () => true, () => false)
-    const urlParams = new URLSearchParams(search)
-    const token = urlParams.get('token')
-    const gymId = urlParams.get('gym')
+const emptySubscribe = () => () => {}
 
-    const [rememberedMember, setRememberedMember] = useState<RememberedMember | null>(null)
-    const [loadedForGymId, setLoadedForGymId] = useState<string | null>(null)
+function CheckInForm({ gymId, token }: { gymId: string | null; token: string | null }) {
+    const [rememberedMember, setRememberedMember] = useState<RememberedMember | null>(() => readRememberedMember(gymId))
     const [isSwitchingMember, setIsSwitchingMember] = useState(false)
-
-    if (isLoaded && gymId !== loadedForGymId) {
-        setLoadedForGymId(gymId)
-        setRememberedMember(readRememberedMember(gymId))
-        setIsSwitchingMember(false)
-    }
 
     const [phone, setPhone] = useState('')
     const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'already_checked_in' | 'expired' | 'error'>('idle')
@@ -76,7 +120,8 @@ export default function MobileCheckInPage() {
     const useOneTapFlow = Boolean(rememberedMember && !isSwitchingMember)
 
     async function submitCheckIn(targetPhone: string) {
-        const cleanPhone = targetPhone.trim()
+        const digitsOnly = targetPhone.replace(/\D/g, '')
+        const cleanPhone = digitsOnly.length > 10 ? digitsOnly.slice(-10) : digitsOnly
 
         if (!token || !gymId) {
             setStatus('error')
@@ -101,61 +146,51 @@ export default function MobileCheckInPage() {
                 token,
             })
 
-            const resolvedName = res.member?.full_name || rememberedMember?.fullName || ''
+            const resolvedName = res.member?.full_name || rememberedMember?.fullName || 'Member'
             const resolvedPhone = res.member?.phone || cleanPhone
             const resolvedId = res.member?.id || rememberedMember?.memberId || ''
 
-            if (res.success) {
-                if (resolvedName && resolvedPhone) {
-                    const updatedMember: RememberedMember = {
-                        memberId: resolvedId,
-                        fullName: resolvedName,
-                        phone: resolvedPhone,
-                    }
-                    setRememberedMember(updatedMember)
-                    setIsSwitchingMember(false)
-                    writeRememberedMember(gymId, updatedMember)
+            const isExpired =
+                res.code === 'MEMBERSHIP_EXPIRED' ||
+                Boolean(res.message?.toLowerCase().includes('membership expired'))
+
+            const isAlreadyCheckedIn =
+                res.code === 'ALREADY_CHECKED_IN' ||
+                Boolean(res.message?.toLowerCase().includes('already checked in'))
+
+            if (res.success || isAlreadyCheckedIn || isExpired) {
+                const updatedMember: RememberedMember = {
+                    memberId: resolvedId,
+                    fullName: resolvedName,
+                    phone: resolvedPhone,
                 }
+                setRememberedMember(updatedMember)
+                setIsSwitchingMember(false)
+                writeRememberedMember(gymId, updatedMember)
+            }
+
+            if (res.success) {
                 setStatus('success')
                 setMessage(res.message || 'Check-in successful!')
                 setMemberName(resolvedName)
-            } else {
-                if (res.member?.full_name && res.member?.phone) {
-                    const updatedMember: RememberedMember = {
-                        memberId: res.member.id || resolvedId,
-                        fullName: res.member.full_name,
-                        phone: res.member.phone,
-                    }
-                    setRememberedMember(updatedMember)
-                    writeRememberedMember(gymId, updatedMember)
-                }
-
-                const isExpired =
-                    res.code === 'MEMBERSHIP_EXPIRED' ||
-                    Boolean(res.message?.toLowerCase().includes('membership expired'))
-
-                const isAlreadyCheckedIn =
-                    res.code === 'ALREADY_CHECKED_IN' ||
-                    Boolean(res.message?.toLowerCase().includes('already checked in'))
-
-                if (isExpired) {
-                    const formattedExpiry = res.expiredOn ? formatIsoToDDMMYYYY(res.expiredOn) : ''
-                    setExpiredDateFormatted(formattedExpiry)
-                    setStatus('expired')
-                    setMessage(
-                        formattedExpiry
-                            ? `Your membership expired on ${formattedExpiry}. Please renew your plan at the gym desk to continue.`
-                            : (res.message || 'Your membership has expired. Please renew your plan at the gym desk.')
-                    )
-                } else if (isAlreadyCheckedIn) {
-                    setStatus('already_checked_in')
-                    setMessage(res.message || 'Already checked in today!')
-                } else {
-                    setStatus('error')
-                    setMessage(res.message || 'Check-in failed!')
-                }
-
+            } else if (isExpired) {
+                const formattedExpiry = res.expiredOn ? formatIsoToDDMMYYYY(res.expiredOn) : ''
+                setExpiredDateFormatted(formattedExpiry)
+                setStatus('expired')
+                setMessage(
+                    formattedExpiry
+                        ? `Your membership expired on ${formattedExpiry}. Please renew your plan at the gym desk to continue.`
+                        : (res.message || 'Your membership has expired. Please renew your plan at the gym desk.')
+                )
                 setMemberName(resolvedName)
+            } else if (isAlreadyCheckedIn) {
+                setStatus('already_checked_in')
+                setMessage(res.message || 'Already checked in today!')
+                setMemberName(resolvedName)
+            } else {
+                setStatus('error')
+                setMessage(res.message || 'Check-in failed!')
+                setMemberName(res.member?.full_name || '')
             }
         } catch (err) {
             console.error('Check-in error:', err)
@@ -173,14 +208,6 @@ export default function MobileCheckInPage() {
     async function handleOneTapConfirm() {
         if (!rememberedMember?.phone) return
         await submitCheckIn(rememberedMember.phone)
-    }
-
-    if (!isLoaded) {
-        return (
-            <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6 font-sans">
-                <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
-            </div>
-        )
     }
 
     if (!token || !gymId) {
@@ -410,4 +437,30 @@ export default function MobileCheckInPage() {
             </div>
         </div>
     )
+}
+
+export default function MobileCheckInPage() {
+    const search = useSyncExternalStore(
+        (onChange) => {
+            window.addEventListener('popstate', onChange)
+            return () => window.removeEventListener('popstate', onChange)
+        },
+        () => window.location.search,
+        () => ''
+    )
+    const isLoaded = useSyncExternalStore(emptySubscribe, () => true, () => false)
+
+    const urlParams = new URLSearchParams(search)
+    const token = urlParams.get('token')
+    const gymId = urlParams.get('gym')
+
+    if (!isLoaded) {
+        return (
+            <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6 font-sans">
+                <Loader2 className="w-8 h-8 text-indigo-500 animate-spin" />
+            </div>
+        )
+    }
+
+    return <CheckInForm key={gymId ?? ''} gymId={gymId} token={token} />
 }
