@@ -123,7 +123,7 @@ export async function getCurrentUserForReset() {
     const { data, error } = await supabase.auth.getUser()
 
     if (error || !data.user) {
-        throw new Error('Failed to get current user')
+        return ''
     }
 
     return data.user.email ?? ''
