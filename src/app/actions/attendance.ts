@@ -4,6 +4,7 @@ import { createAdminClient } from "@/lib/supabase/admin"
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
 import { getLocalTodayIso, addDaysToIso } from '@/lib/dates'
 import { revalidatePath } from "next/cache"
+import { cookies } from "next/headers"
 
 export type CheckInRpcResult = {
     success: boolean
@@ -16,6 +17,9 @@ export type CheckInRpcResult = {
         phone: string
     }
 }
+
+const MEMBER_COOKIE_PREFIX = 'gym_remembered_member_'
+const MEMBER_COOKIE_MAX_AGE = 60 * 60 * 24 * 30 // 30 days
 
 function getLocalDateStartIso(todayIso: string) {
     return new Date(`${todayIso}T00:00:00+05:30`).toISOString()
@@ -65,9 +69,10 @@ export async function processMemberCheckIn({ gymId, phone, token }: {
     const t0 = performance.now()
     const supabase = createAdminClient()
 
-    const sanitizedPhone = phone ? phone.trim().replace(/\D/g, '') : ''
+    const digitsOnly = phone ? phone.trim().replace(/\D/g, '') : ''
+    const sanitizedPhone = digitsOnly.length > 10 ? digitsOnly.slice(-10) : digitsOnly
 
-    if (!sanitizedPhone || sanitizedPhone.length < 10) {
+    if (!sanitizedPhone || sanitizedPhone.length !== 10) {
         return { success: false, message: 'Please enter a valid 10-digit mobile number.' }
     }
 
@@ -92,6 +97,34 @@ export async function processMemberCheckIn({ gymId, phone, token }: {
     }
 
     const result = data as CheckInRpcResult
+
+    const isExpired =
+        result.code === 'MEMBERSHIP_EXPIRED' ||
+        Boolean(result.message?.toLowerCase().includes('membership expired'))
+
+    const isAlreadyCheckedIn =
+        result.code === 'ALREADY_CHECKED_IN' ||
+        Boolean(result.message?.toLowerCase().includes('already checked in'))
+
+    if (result.success || isAlreadyCheckedIn || isExpired) {
+        try {
+            const cookieStore = await cookies()
+            const payload = JSON.stringify({
+                memberId: result.member?.id || '',
+                fullName: result.member?.full_name || 'Member',
+                phone: result.member?.phone || sanitizedPhone,
+            })
+            cookieStore.set(`${MEMBER_COOKIE_PREFIX}${gymId}`, payload, {
+                maxAge: MEMBER_COOKIE_MAX_AGE,
+                path: '/',
+                sameSite: 'lax',
+                secure: process.env.NODE_ENV === 'production',
+                httpOnly: false,
+            })
+        } catch (cookieErr) {
+            console.error('[Check-in Cookie Set Warning]:', cookieErr)
+        }
+    }
 
     let tRevalidateMs = 0
     if (result.success) {

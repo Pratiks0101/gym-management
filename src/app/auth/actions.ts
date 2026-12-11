@@ -15,7 +15,10 @@ export async function login(formData: FormData) {
         email,
         password,
     })
-    console.log('LOGIN DEBUG:', {email, hasUser: Boolean(data?.user), error: error?.message ?? null})
+
+    if (process.env.NODE_ENV === 'development') {
+        console.log('LOGIN DEBUG:', {email, hasUser: Boolean(data?.user), error: error?.message ?? null})
+    }
 
     if (error) {
         return redirect(`/login?error=${encodeURIComponent(error.message)}`)

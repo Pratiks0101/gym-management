@@ -16,6 +16,10 @@ export const metadata: Metadata = {
     template: "%s | Gym Management System",
   },
   description: "Multi-tenant Gym Management SaaS Platform",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    title: "GymChakra",
+  }
 }
 
 export const viewport: Viewport = {
