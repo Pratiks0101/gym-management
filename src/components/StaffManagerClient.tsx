@@ -265,9 +265,9 @@ export function StaffManagerClient({ initialStaff }: StaffManagerClientProps) {
                                                     className="absolute inset-y-0 right-0 flex items-center pr-2.5 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                                                 >
                                                     {showResetPassword ? (
-                                                        <EyeOff className="w-3.5 h-3.5" />
-                                                    ) : (
                                                         <Eye className="w-3.5 h-3.5" />
+                                                    ) : (
+                                                        <EyeOff className="w-3.5 h-3.5" />
                                                     )}
                                                 </button>
                                             </div>

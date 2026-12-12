@@ -210,9 +210,9 @@ export function LoginForm({ loginAction, requestPasswordResetAction, error }: Lo
                         className="absolute inset-y-0 right-0 flex items-center pr-3 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                     >
                         {showPassword ? (
-                            <EyeOff className="w-4 h-4" />
-                        ) : (
                             <Eye className="w-4 h-4" />
+                        ) : (
+                            <EyeOff className="w-4 h-4" />
                         )}
                     </button>
                 </div>

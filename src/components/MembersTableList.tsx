@@ -138,12 +138,12 @@ export default function MembersTableList({ initialMembers, activePlans, isOwner 
             </div>
 
             {/* Duration Filter Bar */}
-            <div className="flex items-center justify-between bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700 w-full">
-                <div className="flex items-center justify-between gap-1 w-full">
+            <div className="w-full max-w-full min-w-0 overflow-x-auto bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
+                <div className="flex items-center gap-1 w-max min-w-full">
                     <button
                         type="button"
                         onClick={() => setSelectedDuration('all')}
-                        className={`flex-1 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all text-center whitespace-nowrap cursor-pointer ${
+                        className={`shrink-0 flex-1 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-all text-center whitespace-nowrap cursor-pointer ${
                             selectedDuration === 'all'
                                 ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200/50 dark:border-slate-700"
                                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
@@ -157,7 +157,7 @@ export default function MembersTableList({ initialMembers, activePlans, isOwner 
                             type="button"
                             key={duration}
                             onClick={() => setSelectedDuration(String(duration))}
-                            className={`flex-1 px-3 py-1.5 text-xs font-semibold rounded-lg transition-all text-center whitespace-nowrap cursor-pointer ${
+                            className={`shrink-0 flex-1 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-all text-center whitespace-nowrap cursor-pointer ${
                                 selectedDuration === String(duration)
                                     ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200/50 dark:border-slate-700"
                                     : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
