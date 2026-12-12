@@ -5,10 +5,12 @@ import { headers } from "next/headers"
 import { redirect } from "next/navigation"
 import { createClient } from "@/lib/supabase/server"
 
+const EMAIL_REGEX = /^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$/
+
 export async function login(formData: FormData) {
     const supabase = await createClient()
 
-    const email = formData.get('email') as string
+    const email = String(formData.get('email') || '').trim().toLowerCase()
     const password = formData.get('password') as string
 
     const { data, error } = await supabase.auth.signInWithPassword({
@@ -32,19 +34,24 @@ export async function login(formData: FormData) {
 export async function signup(formData: FormData) {
     const supabase = await createClient()
 
-    const email = formData.get('email') as string
+    const rawEmail = String(formData.get('email') || '')
+    const normalizedEmail = rawEmail.trim().toLowerCase()
     const password = formData.get('password') as string
-    const gymName = formData.get('gymName') as string
-    const phone = formData.get('phone') as string
+    const gymName = String(formData.get('gymName') || '').trim()
+    const phone = String(formData.get('phone') || '').trim()
+
+    if (!normalizedEmail || normalizedEmail.includes(' ') || !EMAIL_REGEX.test(normalizedEmail)) {
+        return redirect(`/signup?error=${encodeURIComponent('Please enter a valid email address.')}`)
+    }
 
     // Pass gym name in raw_user_meta_data for the DB Trigger
     const { data: authData, error: authError } = await supabase.auth.signUp({
-        email,
+        email: normalizedEmail,
         password,
         options : {
             data: {
                 gym_name: gymName,
-                email: email,
+                email: normalizedEmail,
                 phone: phone,
             }
         }
@@ -54,9 +61,9 @@ export async function signup(formData: FormData) {
         return redirect(`/signup?error=${encodeURIComponent(authError?.message ||'signup failed')}`)
     }
 
-    if(!authData.session) {
-        return redirect('/signup/verify-notice')
-    }
+    if (!authData.session) {
+    return redirect(`/signup/verify-notice?email=${encodeURIComponent(normalizedEmail)}`)
+}
 
     revalidatePath('/', 'layout')
     redirect('/dashboard')
