@@ -10,12 +10,15 @@ export async function GET(request: Request) {
     const nextParams = searchParams.get("next") ?? "/reset-password"
 
     const next = nextParams.startsWith("/") ? nextParams : `/${nextParams}`
+    const isEmailChange = type === 'email_change' || type === 'email_change_new' || next.startsWith('/dashboard/settings')
+    const successRedirect = isEmailChange ? `${origin}/login?email_updated=1` : `${origin}${next}`
+
     const supabase = await createClient()
 
     if (code) {
         const { error } = await supabase.auth.exchangeCodeForSession(code)
         if (!error) {
-            return NextResponse.redirect(`${origin}${next}`)
+            return NextResponse.redirect(successRedirect)
         }
     }
 
@@ -25,11 +28,10 @@ export async function GET(request: Request) {
             token_hash,
         })
         if (!error) {
-            return NextResponse.redirect(`${origin}${next}`)
+            return NextResponse.redirect(successRedirect)
         }
     }
 
-    const isEmailChange = type === 'email_change' || type === 'email_change_new' || next.startsWith('/dashboard/settings')
     const errorMessage = isEmailChange
         ? 'Email confirmation link is invalid or expired. Please request a new email change from Settings.'
         : 'Please open the password reset link in the same browser where you requested it, or request a new link.'
