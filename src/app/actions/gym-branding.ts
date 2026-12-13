@@ -49,7 +49,7 @@ export async function uploadGymBranding(formData: FormData) {
 
     const { data: gymData, error: gymError } = await supabase
         .from('gyms')
-        .select('id, logo_url, banner_url')
+        .select('id, name, logo_url, banner_url')
         .eq('id', gym.id)
         .single()
 
@@ -101,8 +101,27 @@ export async function uploadGymBranding(formData: FormData) {
         await supabase.storage.from(BUCKET_NAME).remove([oldFilePath])
     }
 
+    if (kind === 'logo') {
+        const { error: receiptSyncError } = await supabase
+            .from('receipt_settings')
+            .upsert(
+                {
+                    gym_id: gymData.id,
+                    gym_name: gymData.name || gym.name || 'Gym',
+                    logo_url: publicUrlData.publicUrl,
+                    show_logo: true,
+                },
+                { onConflict: 'gym_id' }
+            )
+
+        if (receiptSyncError) {
+            console.error('[uploadGymBranding] receipt_settings sync failed:', receiptSyncError)
+        }
+    }
+
     revalidatePath('/dashboard')
     revalidatePath('/dashboard/settings')
+    revalidatePath('/dashboard/receipt-settings')
     return { publicUrl: publicUrlData.publicUrl, kind }
 }
 
@@ -148,8 +167,20 @@ export async function deleteGymBranding(formData: FormData) {
             return { error: updateError.message }
         }
 
+        if (kind === 'logo') {
+            const { error: receiptSyncError } = await supabase
+                .from('receipt_settings')
+                .update({ logo_url: null, show_logo: false })
+                .eq('gym_id', gymData.id)
+
+            if (receiptSyncError) {
+                console.error('[deleteGymBranding] receipt_settings sync failed:', receiptSyncError)
+            }
+        }
+
         revalidatePath('/dashboard')
         revalidatePath('/dashboard/settings')
+        revalidatePath('/dashboard/receipt-settings')
         return { kind, removed: true }
     } catch (err: unknown) {
         return { error: err instanceof Error ? err.message : 'Unauthorized' }

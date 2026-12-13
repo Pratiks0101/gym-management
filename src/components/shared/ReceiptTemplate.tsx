@@ -96,7 +96,7 @@ export function ReceiptTemplate({
                             width={60}
                             height={60}
                             unoptimized
-                            crossOrigin="anonymous"
+                            // crossOrigin="anonymous"
                             onError={() => setFailedLogoUrl(logoUrl ?? null)}
                             style={{ width: '60px', height: '60px', minWidth: '60px', minHeight: '60px' }}
                             className="w-15 h-15 rounded-full object-cover border border-slate-300"

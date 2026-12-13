@@ -1,9 +1,13 @@
 import { redirect } from 'next/navigation'
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
 import { SettingsClient } from '@/components/settings/SettingsClient'
+import { measureAsync } from '@/lib/performace'
 
 export default async function DashboardSettingsPage() {
-    const { user, gym, role } = await getAuthGymContext()
+    const { user, gym, role } = await measureAsync(
+        'DashboardSettingsPage.getAuthGymContext',
+        () => getAuthGymContext()
+    )
 
     if (!user) redirect('/login')
     if (!gym || !role) redirect('/access-pending')

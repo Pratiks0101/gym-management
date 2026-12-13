@@ -1,5 +1,6 @@
 import { createServerClient } from "@supabase/ssr"
 import { NextResponse, type NextRequest } from "next/server"
+import { measureAsync } from "@/lib/performace"
 
 export async function proxy(request: NextRequest) {
     let supabaseResponse = NextResponse.next({
@@ -32,7 +33,7 @@ export async function proxy(request: NextRequest) {
     )
 
     // refresh session on page navigations (GET/HEAD)
-    await supabase.auth.getUser()
+    await measureAsync('proxy.getUser', () => supabase.auth.getUser())
 
     return supabaseResponse
 }
@@ -41,10 +42,6 @@ export const config = {
     matcher: [
         '/dashboard',
         '/dashboard/:path*',
-        '/login',
-        '/signup',
-        '/signup/verify-notice',
-        '/reset-password',
         '/auth/callback',
     ],
 }

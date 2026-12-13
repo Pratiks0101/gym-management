@@ -115,15 +115,17 @@ export async function getReceiptSettings(): Promise<{
     }
 
     const isOnboarded = Boolean(gym.is_onboarded)
+    const gymLogoUrl = sanitizeLogoUrl(gym.logo_url ?? null, null)
 
     if (existing) {
+        const syncedLogoUrl = gymLogoUrl ?? sanitizeLogoUrl(existing.logo_url, null)
         return {
             data: {
                 gym_id: existing.gym_id,
                 is_onboarded: isOnboarded,
                 gym_name: existing.gym_name,
-                logo_url: sanitizeLogoUrl(existing.logo_url, gym.logo_url ?? null),
-                show_logo: existing.show_logo,
+                logo_url: syncedLogoUrl,
+                show_logo: Boolean(existing.show_logo && syncedLogoUrl),
                 address: existing.address ?? "",
                 phone: existing.phone ?? "",
                 gst_number: normalizeGst(existing.gst_number) ?? null,
@@ -133,15 +135,13 @@ export async function getReceiptSettings(): Promise<{
         }
     }
 
-    const defaultLogo = sanitizeLogoUrl(gym.logo_url ?? null, null)
-
     return {
         data: {
             gym_id: gym.id,
             is_onboarded: isOnboarded,
             gym_name: gym.name || "",
-            logo_url: defaultLogo,
-            show_logo: Boolean(defaultLogo),
+            logo_url: gymLogoUrl,
+            show_logo: Boolean(gymLogoUrl),
             address: "",
             phone: "",
             gst_number: null,
@@ -178,7 +178,7 @@ export async function saveReceiptSettings(input: SaveReceiptSettingsInput): Prom
     const { supabase, gym } = ctx
 
     const normalizedPrefix = normalizePrefix(input.receipt_prefix)
-    const resolvedLogoUrl = sanitizeLogoUrl(input.logo_url, gym.logo_url ?? null)
+    const resolvedLogoUrl = sanitizeLogoUrl(gym.logo_url ?? null, input.logo_url ?? null)
     const trimmedAddress = input.address.trim().slice(0, 300)
     const trimmedPhone = input.phone.trim().slice(0, 30)
     const trimmedFooter = input.footer_note.trim().slice(0, 200) || DEFAULT_FOOTER_NOTE

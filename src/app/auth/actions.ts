@@ -92,7 +92,14 @@ export async function requestPasswordReset(email: string) {
     }
 
     const headerList = await headers()
-const origin = headerList.get('origin') || process.env.NEXT_PUBLIC_SITE_URL || "https://app.gymchakra.co.in" || "https://gym-management-dun-delta.vercel.app" || "http://localhost:3000"
+    const origin = 
+        headerList.get('origin') || 
+        process.env.NEXT_PUBLIC_SITE_URL || 
+        
+        (process.env.NODE_ENV === 'development' 
+            ? "http://localhost:3000"
+            : "https://app.gymchakra.co.in"
+        )
 
 
     const {error} = await supabase.auth.resetPasswordForEmail(cleanEmail, {
