@@ -29,7 +29,12 @@ export async function GET(request: Request) {
         }
     }
 
+    const isEmailChange = type === 'email_change' || type === 'email_change_new' || next.startsWith('/dashboard/settings')
+    const errorMessage = isEmailChange
+        ? 'Email confirmation link is invalid or expired. Please request a new email change from Settings.'
+        : 'Please open the password reset link in the same browser where you requested it, or request a new link.'
+
     return NextResponse.redirect(
-        `${origin}/login?error=${encodeURIComponent('Please open the password reset link in the same browser where you requested it, or request a new link.')}`
+        `${origin}/login?error=${encodeURIComponent(errorMessage)}`
     )
 }

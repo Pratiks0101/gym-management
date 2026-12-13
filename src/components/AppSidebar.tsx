@@ -13,6 +13,7 @@ import {
     Receipt,
     IndianRupee,
     UserCog,
+    Settings,
 } from "lucide-react"
 
 import {
@@ -51,7 +52,8 @@ const ALL_NAV_ITEMS = [
         { label: "Plans", href: "/dashboard/plans", icon: CreditCard, ownerOnly: true },
         { label: "Attendance", href: "/dashboard/attendance", icon: QrCode, ownerOnly: false },
         { label: "Staff", href: "/dashboard/staff", icon: UserCog, ownerOnly: true },
-        { label: "Receipt Settings", href: "/dashboard/receipt-settings", icon: Receipt, ownerOnly: true }
+        { label: "Receipt Settings", href: "/dashboard/receipt-settings", icon: Receipt, ownerOnly: true },
+        { label: "Settings", href: "/dashboard/settings", icon: Settings, ownerOnly: true }
     ]
 
 export function AppSidebar({ gymName, userEmail, logoUrl, onPreviewImage, role, staffName }: AppSidebarProps) {

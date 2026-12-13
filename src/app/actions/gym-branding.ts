@@ -102,6 +102,7 @@ export async function uploadGymBranding(formData: FormData) {
     }
 
     revalidatePath('/dashboard')
+    revalidatePath('/dashboard/settings')
     return { publicUrl: publicUrlData.publicUrl, kind }
 }
 
@@ -148,6 +149,7 @@ export async function deleteGymBranding(formData: FormData) {
         }
 
         revalidatePath('/dashboard')
+        revalidatePath('/dashboard/settings')
         return { kind, removed: true }
     } catch (err: unknown) {
         return { error: err instanceof Error ? err.message : 'Unauthorized' }

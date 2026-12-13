@@ -23,6 +23,7 @@ export type BrandingMenuActions = {
 type GymBrandingManagerProps = {
     logoUrl?: string | null
     bannerUrl?: string | null
+    onSuccess?: (payload: { kind: 'logo' | 'banner'; action: 'upload' | 'delete'; url?: string | null }) => void
     renderTrigger?: (actions: BrandingMenuActions) => React.ReactNode
 }
 
@@ -109,7 +110,12 @@ async function prepareUploadFile(file: File, maxDim: number, initialQuality: num
     return processed
 }
 
-export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBrandingManagerProps) {
+export function GymBrandingManager({
+    logoUrl,
+    bannerUrl,
+    onSuccess,
+    renderTrigger,
+}: GymBrandingManagerProps) {
     const id = useId()
     const logoInputId = `${id}-gym-logo-input`
     const bannerInputId = `${id}-gym-banner-input`
@@ -136,7 +142,7 @@ export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBra
         setActiveAction('upload')
 
         try {
-            const preparedFile = 
+            const preparedFile =
                 kind === 'logo'
                     ? await prepareUploadFile(file, 600, 0.8)
                     : await prepareUploadFile(file, 1600, 0.78)
@@ -150,6 +156,8 @@ export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBra
             if (result && 'error' in result && result.error) {
                 setErrorMsg(result.error)
             } else {
+                const nextUrl = result && 'publicUrl' in result ? (result.publicUrl ?? null) : null
+                onSuccess?.({ kind, action: 'upload', url: nextUrl })
                 router.refresh()
             }
         } catch (err: unknown) {
@@ -174,6 +182,7 @@ export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBra
             if (result && 'error' in result && result.error) {
                 setErrorMsg(result.error)
             } else {
+                onSuccess?.({ kind, action: 'delete', url: null })
                 router.refresh()
             }
         } catch (err: unknown) {
@@ -249,7 +258,7 @@ export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBra
         removeBanner: () => handleDeleteBranding('banner'),
         isBusy: activeKind !== null,
         hasLogo: Boolean(logoUrl),
-        hasBanner: Boolean(bannerUrl)
+        hasBanner: Boolean(bannerUrl),
     }
 
     return (
@@ -295,7 +304,7 @@ export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBra
                         </button>
                     )}
 
-                    <button 
+                    <button
                         type="button"
                         disabled={actions.isBusy}
                         onClick={actions.openBannerPicker}
@@ -307,7 +316,7 @@ export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBra
 
                     {bannerUrl && (
                         <button
-                            type='button'
+                            type="button"
                             disabled={actions.isBusy}
                             onClick={actions.removeBanner}
                             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 disabled:opacity-50 cursor-pointer transition-colors"
@@ -326,9 +335,9 @@ export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBra
             )}
 
             {/* Banner Cover Conversion Modal */}
-            {pendingBannerFile && 
-                pendingBannerPreview && 
-                typeof document !== "undefined" && 
+            {pendingBannerFile &&
+                pendingBannerPreview &&
+                typeof document !== "undefined" &&
                 createPortal(
                     <div
                         onClick={cancelPendingBanner}
@@ -348,9 +357,9 @@ export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBra
                                     </p>
                                 </div>
                                 <button
-                                    type='button'
+                                    type="button"
                                     onClick={cancelPendingBanner}
-                                    className='p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer'
+                                    className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800 cursor-pointer"
                                 >
                                     <X className="w-4 h-4" />
                                 </button>
@@ -397,18 +406,18 @@ export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBra
                 )}
 
             {/* {upload/ remove loading overlay} */}
-            {activeKind !== null && 
+            {activeKind !== null &&
                 activeAction !== null &&
                 typeof document !== 'undefined' &&
                 createPortal(
-                    <div 
-                        role='status'
-                        aria-live='polite'
+                    <div
+                        role="status"
+                        aria-live="polite"
                         className="fixed inset-0 z-50 bg-slate-950/75 backdrop-blur-xs flex items-center justify-center p-4 gap-3 text-white"
                     >
                         <Loader2 className="w-7 h-7 animate-spin text-emerald-400 shrink-0" />
-                        <div className='space-y-1'>
-                            <p className='text-sm font-bold text-white'>
+                        <div className="space-y-1">
+                            <p className="text-sm font-bold text-white">
                                 {activeAction === 'delete'
                                     ? activeKind === 'logo'
                                         ? 'Removing logo...'
@@ -418,10 +427,10 @@ export function GymBrandingManager({ logoUrl, bannerUrl, renderTrigger }: GymBra
                                         : 'Uploading logo...'}
                             </p>
 
-                            <p className='text-xs text-slate-300'>
-                                    {activeAction === 'delete'
-                                        ? 'Cleaning up storage and syncing changes, please wait...'
-                                        : 'Compressing and syncing with storage, please wait...'}
+                            <p className="text-xs text-slate-300">
+                                {activeAction === 'delete'
+                                    ? 'Cleaning up storage and syncing changes, please wait...'
+                                    : 'Compressing and syncing with storage, please wait...'}
                             </p>
                         </div>
                     </div>,
