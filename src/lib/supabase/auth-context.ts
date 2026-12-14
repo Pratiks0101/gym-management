@@ -59,6 +59,7 @@ export const getAuthGymContext = cache(async () => {
                         .maybeSingle()
                 ])
             );
+            console.log('[auth-context]',{ userId: user.id, ownedGym, ownedGymError, staffMember, staffError })
 
         if (
             !staffError &&
@@ -89,6 +90,7 @@ export const getAuthGymContext = cache(async () => {
                     staffName: staffMember.full_name ? String(staffMember.full_name) : null,
                 };
             }
+            
 
             // Active trainer hai par assigned gym nahi mila -> access pending / null context
             return {

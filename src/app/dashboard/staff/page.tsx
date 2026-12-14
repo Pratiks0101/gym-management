@@ -16,6 +16,15 @@ export default async function StaffPage() {
         .select('id, gym_id, user_id, full_name, phone, role, specialization, is_active, created_at')
         .eq('gym_id', gym.id)
         .order('created_at', { ascending: false })
+    
+    if (error) {
+        console.log('[STAFF SELECT ERROR]', {
+            message: error.message,
+            code: error.code,
+            details: error.details,
+            hint: error.hint,
+        });
+        }
 
     const rawRows = data || []
     const neededUserIds = new Set(
