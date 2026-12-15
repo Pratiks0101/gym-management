@@ -4,7 +4,7 @@ import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from "
 import { generateDeskToken } from "@/app/actions/attendance"
 import { createClient } from "@/lib/supabase/client"
 import { QRCodeSVG } from 'qrcode.react'
-import { QrCode, CheckCircle2, ShieldCheck, RefreshCw } from "lucide-react"
+import { QrCode, CheckCircle2, ShieldCheck, RefreshCw, Camera } from "lucide-react"
 
 type Props = {
     gymId: string
@@ -118,64 +118,85 @@ export function DeskDisplayClient({ gymId, initialToken }: Props) {
         : ''
 
     return (
-        <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-between p-4 sm:p-6 select-none relative overflow-hidden font-sans">
+        <div className="w-full bg-slate-100 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col items-center px-4 py-3.5 sm:px-6 sm:py-5 select-none relative overflow-x-hidden font-sans transition-colors">
             <audio ref={audioRef} src="/sounds/beep.mp3" preload="auto" />
 
-            <div className="w-full max-w-sm sm:max-w-md flex items-center justify-between border-b border-slate-800 pb-4">
+            <div className="w-full max-w-sm sm:max-w-md flex items-center justify-between border-b border-slate-200 dark:border-slate-800 pb-2.5 sm:pb-3">
                 <div className="flex items-center gap-2.5">
-                    <div className="p-2 bg-indigo-600/20 text-indigo-400 rounded-xl border border-indigo-500/30">
-                        <QrCode className="w-5 h-5 sm:w-6 sm:h-6" />
+                    <div className="p-2 bg-indigo-500/10 dark:bg-indigo-500/20 text-indigo-700 dark:text-indigo-300 rounded-xl border border-indigo-500/25 dark:border-indigo-400/30">
+                        <QrCode className="w-5 h-5" />
                     </div>
                     <div>
-                        <h1 className="text-base sm:text-lg font-bold text-white tracking-wide">
+                        <h1 className="text-sm sm:text-base font-bold text-slate-900 dark:text-white tracking-wide">
                             Gym Attendance
                         </h1>
-                        <p className="text-[11px] sm:text-xs text-slate-400">Scan QR via phone camera</p>
+                        <p className="text-xs text-slate-600 dark:text-slate-300">Scan QR with phone camera</p>
                     </div>
                 </div>
-                <div className="flex items-center gap-1.5 text-xs text-emerald-400 bg-emerald-950/60 border border-emerald-800 px-3 py-1 rounded-full">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
+                <div className="flex items-center gap-1.5 text-xs font-medium text-emerald-800 dark:text-emerald-300 bg-emerald-100 dark:bg-emerald-950/80 border border-emerald-300 dark:border-emerald-700/70 px-2.5 py-1 rounded-full shrink-0">
+                    <span className="w-2 h-2 rounded-full bg-emerald-600 dark:bg-emerald-400 animate-pulse" />
                     <span>Live Kiosk</span>
                 </div>
             </div>
 
-            <div className="my-auto py-6 flex flex-col items-center justify-center w-full max-w-xs sm:max-w-sm">
-                <div className="relative p-5 sm:p-6 bg-white rounded-3xl shadow-2xl border-4 border-indigo-500/20 flex flex-col items-center">
+            <div className="mt-4 flex flex-col items-center justify-center w-full max-w-xs sm:max-w-sm space-y-4 sm:space-y-5">
+                <div className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-2xl px-3.5 py-2.5 text-center shadow-sm">
+                    <div className="flex items-center justify-center gap-1.5 text-xs sm:text-sm font-semibold text-slate-900 dark:text-white">
+                        <Camera className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                        <span>1. Phone Camera → 2. Point at QR → 3. Tap Link</span>
+                    </div>
+                    <div className="mt-1.5 flex justify-center">
+                        <span className="inline-flex items-center text-[11px] font-medium text-emerald-800 dark:text-emerald-200 bg-emerald-100 dark:bg-emerald-950/90 border border-emerald-300 dark:border-emerald-700/80 px-2.5 py-0.5 rounded-full">
+                            No app needed — built-in camera only
+                        </span>
+                    </div>
+                </div>
+                    <div className="w-full max-w-sm sm:max-w-md text-center">
+                        <p className="text-[11px] text-slate-600 dark:text-slate-300">
+                            Tapping the link opens attendance check-in page in your browser
+                        </p>
+                    </div>
+
+                <div className="relative p-3.5 sm:p-5 bg-white rounded-3xl shadow-md dark:shadow-2xl border border-slate-300 dark:border-4 dark:border-indigo-500/20 flex flex-col items-center">
                     {checkInUrl ? (
-                        <QRCodeSVG 
-                            value={checkInUrl}
-                            size={220}
-                            level="H"
-                        />
+                        <>
+                            <div className="block sm:hidden">
+                                <QRCodeSVG
+                                    value={checkInUrl}
+                                    size={176}
+                                    level="H"
+                                />
+                            </div>
+                            <div className="hidden sm:block">
+                                <QRCodeSVG
+                                    value={checkInUrl}
+                                    size={212}
+                                    level="H"
+                                />
+                            </div>
+                        </>
                     ) : (
-                        <div className="w-55 h-55 flex items-center justify-center text-slate-400">
+                        <div className="w-44 h-44 sm:w-52 sm:h-52 flex items-center justify-center text-slate-400">
                             <RefreshCw className="w-8 h-8 animate-spin text-indigo-600" />
                         </div>
                     )}
 
-                    <div className="w-full mt-4 bg-slate-100 rounded-full h-1.5 overflow-hidden">
-                        <div 
+                    <div className="w-full mt-3 bg-slate-100 rounded-full h-1.5 overflow-hidden">
+                        <div
                             className="bg-indigo-600 h-full transition-all duration-1000 ease-linear"
                             style={{ width: `${(timeLeft / 10) * 100}%` }}
                         />
                     </div>
                 </div>
 
-                <div className="mt-4 flex items-center gap-2 text-xs text-slate-400 bg-slate-900/80 px-4 py-1.5 rounded-full border border-slate-800">
-                    <ShieldCheck className="w-4 h-4 text-indigo-400" />
+                <div className="flex items-center gap-2 text-xs font-medium text-slate-800 dark:text-slate-100 bg-white dark:bg-slate-900 px-3.5 py-1 rounded-full border border-slate-300 dark:border-slate-700 shadow-xs">
+                    <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400 shrink-0" />
                     <span>Code rotates every {timeLeft}s</span>
                 </div>
             </div>
 
-            <div className="w-full max-w-sm sm:max-w-md text-center border-t border-slate-800/80 pt-4 pb-2">
-                <p className="text-xs sm:text-sm font-medium text-slate-300">
-                    Open Camera App → Point at screen → Tap Link
-                </p>
-                <p className="text-[11px] text-slate-500 mt-1">No separate mobile app needed</p>
-            </div>
-
             {lastScannedMember && (
-                <div className="absolute inset-x-4 top-20 sm:top-24 max-w-sm mx-auto bg-emerald-600 text-white p-4 rounded-2xl shadow-2xl border border-emerald-400 animate-in fade-in slide-in-from-top-5 duration-300 flex items-center gap-3.5 z-50">
+                <div className="absolute inset-x-4 top-14 sm:top-20 max-w-sm mx-auto bg-emerald-600 text-white p-4 rounded-2xl shadow-2xl border border-emerald-400 animate-in fade-in slide-in-from-top-5 duration-300 flex items-center gap-3.5 z-50">
                     <div className="p-2 bg-white/20 rounded-xl">
                         <CheckCircle2 className="w-8 h-8 text-white" />
                     </div>
