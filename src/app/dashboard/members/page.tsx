@@ -1,20 +1,29 @@
 import { getMembers } from "@/app/actions/members";
 import { getMembershipPlans } from "@/app/actions/plans";
-import { getAuthGymContext } from "@/lib/supabase/auth-context";
-import { redirect } from "next/navigation";
+import { getOffers } from "@/app/actions/offers";
+import { requireDashboardAuth } from "@/lib/supabase/require-dashboard-auth";
+import { getPlanBucket } from "@/lib/plans";
+import { getIstTodayIso } from "@/lib/dates";
 import RegisterMemberForm from "@/components/RegisterMemberForm";
 import MembersTableList from "@/components/MembersTableList";
 
 export default async function MembersPage() {
-    const { user, gym, role } = await getAuthGymContext();
-    if (!user) redirect('/login');
-    if (!gym || !role) redirect('/access-pending');
+    const auth = await requireDashboardAuth({
+        metricLabel: 'dashboard.members.page.auth',
+        timeoutMessage: 'Session or gym details took too long to respond due to a connection issue. Retry to continue.',
+    })
+
+    if (!auth.ok) return auth.fallback
+
+    const { role } = auth.ctx
 
     const isOwner = role === 'owner';
+    const todayIso = getIstTodayIso();
 
-    const [membersRes, plansRes] = await Promise.all([
+    const [membersRes, plansRes, offersRes] = await Promise.all([
         getMembers(),
         getMembershipPlans(),
+        getOffers(),
     ]);
 
     const members = (membersRes.data || []).map((member) => {
@@ -28,6 +37,9 @@ export default async function MembersPage() {
                 const rawPlan = sub.membership_plans;
                 const planObj = Array.isArray(rawPlan) ? (rawPlan[0] ?? null) : (rawPlan ?? null);
 
+                const rawOffer = sub.offers;
+                const offerObj = Array.isArray(rawOffer) ? (rawOffer[0] ?? null) : (rawOffer ?? null);
+
                 return {
                     ...sub,
                     membership_plans: planObj
@@ -36,6 +48,12 @@ export default async function MembersPage() {
                             price: Number((planObj as { price?: number | string | null }).price ?? 0),
                             plan_name: planObj.plan_name ?? null,
                             duration_months: planObj.duration_months ?? null,
+                        }
+                        : null,
+                    offers: offerObj
+                        ? {
+                            id: String((offerObj as { id?: string | number }).id ?? ""),
+                            name: (offerObj as { name?: string | null }).name ?? null,
                         }
                         : null,
                 };
@@ -52,7 +70,14 @@ export default async function MembersPage() {
         id: String(plan.id),
         price: Number(plan.price ?? 0),
     }));
-    const activePlans = plans.filter((p) => p.is_active !== false);
+    const activePlans = plans.filter(
+        (p) =>
+            getPlanBucket(
+                { is_active: p.is_active ?? true, effective_from: p.effective_from },
+                todayIso
+            ) === 'active'
+    );
+    const offers = offersRes?.data || [];
 
     return (
         <div className="p-4 sm:p-6 space-y-8 max-w-7xl mx-auto">
@@ -76,7 +101,7 @@ export default async function MembersPage() {
                             Please create at least one active <strong className="font-semibold">Membership Plan</strong> before registering members.
                         </div>
                     ) : (
-                        <RegisterMemberForm plans={activePlans} />
+                        <RegisterMemberForm plans={activePlans} offers={offers} />
                     )}
                 </div>
 
@@ -84,6 +109,7 @@ export default async function MembersPage() {
                     <MembersTableList
                         initialMembers={members}
                         activePlans={activePlans}
+                        offers={offers}
                         isOwner={isOwner}
                     />
                 </div>

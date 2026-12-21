@@ -1,6 +1,5 @@
-import { getAuthGymContext } from "@/lib/supabase/auth-context"
+import { requireDashboardAuth } from "@/lib/supabase/require-dashboard-auth"
 import { createAdminClient } from "@/lib/supabase/admin"
-import { redirect } from "next/navigation"
 import { DeskDisplayClient } from "@/components/DeskDisplayClient"
 
 function createSessionValues() {
@@ -10,24 +9,28 @@ function createSessionValues() {
 }
 
 export default async function DeskDisplayPage() {
-    const { user, gym, role } = await getAuthGymContext()
-    if (!user) redirect('/login')
-    if (!gym || !role) redirect('/access-pending')
+    const auth = await requireDashboardAuth({
+        metricLabel: 'dashboard.attendance.display.page.auth',
+        timeoutMessage: 'Session or gym details took too long to respond due to a connection issue. Retry to continue.',
+    })
 
+    if (!auth.ok) return auth.fallback
+
+    const { gym } = auth.ctx
 
     const adminSupabase = createAdminClient()
     const { timestamp, randomSalt } = createSessionValues()
     const initialToken = `gym_${gym.id}_${timestamp}_${randomSalt}`
     const expiresAt = new Date(timestamp + 5 * 60 * 1000).toISOString()
 
-    const {error } = await adminSupabase.from('qr_sessions').insert({
+    const { error } = await adminSupabase.from('qr_sessions').insert({
         gym_id: gym.id,
         token: initialToken,
         expires_at: expiresAt,
     })
 
     if (error) {
-        console.error('[DeskDispplayPage qr_sessions insert error]:', error.message)
+        console.error('[DeskDisplayPage qr_sessions insert error]:', error.message)
     }
 
     return <DeskDisplayClient gymId={gym.id} initialToken={initialToken} />

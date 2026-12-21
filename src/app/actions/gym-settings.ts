@@ -29,7 +29,11 @@ function sanitizeUrl(raw?: string | null): string | null {
 }
 
 export async function updateGymProfile(input: UpdateGymProfileInput) {
-    const { supabase, user, gym, role } = await getAuthGymContext()
+    const auth = await getAuthGymContext()
+    if (auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout') {
+        return { success: false, error: 'Connection delayed while verifying your session. Please retry.' }
+    }
+    const { supabase, user, gym, role } = auth
     if (!user || !gym || role !== 'owner') {
         return { success: false, error: 'Unauthorized: Only gym owners can update the profile' }
     }
@@ -69,7 +73,11 @@ export async function updateGymProfile(input: UpdateGymProfileInput) {
 }
 
 export async function updateGymEmail(newEmail: string) {
-    const { supabase, user, role } = await getAuthGymContext()
+    const auth = await getAuthGymContext()
+    if (auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout') {
+        return { success: false, error: 'Connection delayed while verifying your session. Please retry.' }
+    }
+    const { supabase, user, role } = auth
     if (!user || role !== 'owner') {
         return { success: false, error: 'Unauthorized: Only gym owners can update the email' }
     }
@@ -99,7 +107,11 @@ export async function updateGymEmail(newEmail: string) {
 }
 
 export async function updateGymPassword(newPassword: string, confirmPassword: string) {
-    const { supabase, user, role } = await getAuthGymContext()
+    const auth = await getAuthGymContext()
+    if (auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout') {
+        return { success: false, error: 'Connection delayed while verifying your session. Please retry.' }
+    }
+    const { supabase, user, role } = auth
     if (!user || role !== 'owner') {
         return { success: false, error: 'Unauthorized: Only gym owners can update the password' }
     }

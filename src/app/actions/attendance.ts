@@ -2,7 +2,7 @@
 
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
-import { getLocalTodayIso, addDaysToIso } from '@/lib/dates'
+import { getIstTodayIso, addDaysToIso } from '@/lib/dates'
 import { revalidatePath } from "next/cache"
 import { cookies } from "next/headers"
 
@@ -21,7 +21,7 @@ export type CheckInRpcResult = {
 const MEMBER_COOKIE_PREFIX = 'gym_remembered_member_'
 const MEMBER_COOKIE_MAX_AGE = 60 * 60 * 24 * 30 // 30 days
 
-function getLocalDateStartIso(todayIso: string) {
+function getIstDateStartIso(todayIso: string) {
     return new Date(`${todayIso}T00:00:00+05:30`).toISOString()
 }
 
@@ -80,7 +80,7 @@ export async function processMemberCheckIn({ gymId, phone, token }: {
         return { success: false, message: 'Invalid request parameters.' }
     }
 
-    const todayStr = getLocalTodayIso()
+    const todayStr = getIstTodayIso()
 
     const tRpcStart = performance.now()
     const { data, error } = await supabase.rpc('process_qr_checkin', {
@@ -144,20 +144,24 @@ export async function processMemberCheckIn({ gymId, phone, token }: {
 }
 
 export async function processManualCheckIn({ gymId, memberId }: { gymId: string; memberId: string }) {
-    const { user, gym, role } = await getAuthGymContext()
+    if (!gymId || !memberId) {
+        return { success: false, message: 'Invalid Gym or Member selection.' }
+    }
 
+    const auth = await getAuthGymContext()
+    if (auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout') {
+        return { success: false, message: 'Session verification delayed. Please retry.' }
+    }
+
+    const { user, gym, role } = auth
     if (!user || !gym || !role || gym.id !== gymId) {
         return { success: false, message: 'Unauthorized access.' }
     }
 
     const supabase = createAdminClient()
 
-    if (!gymId || !memberId) {
-        return { success: false, message: 'Invalid Gym or Member selection.' }
-    }
-
-    const todayStr = getLocalTodayIso()
-    const startOfDayIso = getLocalDateStartIso(todayStr)
+    const todayStr = getIstTodayIso()
+    const startOfDayIso = getIstDateStartIso(todayStr)
     const endOfDayIso = getNextDateStartIso(todayStr)
 
     // Parallel fetch: Verify Member & Check Duplicate Attendance simultaneously

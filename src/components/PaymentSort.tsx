@@ -342,7 +342,7 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                     <TableBody className="divide-y divide-slate-100 dark:divide-slate-800">
                         {filteredPayments.length === 0 ? (
                             <TableRow>
-                                <TableCell colSpan={6} className="text-center py-10 text-slate-500 dark:text-slate-400">
+                                <TableCell colSpan={7} className="text-center py-10 text-slate-500 dark:text-slate-400">
                                     No payment logs found for {rangeLabels[timeRange].toLowerCase()}.
                                 </TableCell>
                             </TableRow>

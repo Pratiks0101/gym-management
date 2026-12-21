@@ -1,14 +1,18 @@
-import { redirect } from 'next/navigation'
-import { getAuthGymContext } from '@/lib/supabase/auth-context'
+import { requireDashboardAuth } from '@/lib/supabase/require-dashboard-auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { StaffManagerClient, type StaffMemberRow } from '@/components/StaffManagerClient'
 
 export default async function StaffPage() {
-    const { user, gym, role } = await getAuthGymContext()
+    const auth = await requireDashboardAuth({
+        metricLabel: 'dashboard.staff.page.auth',
+        requireRole: 'owner',
+        accessDeniedMessage: 'Only gym owners can manage staff and trainers.',
+        timeoutMessage: 'Session or gym details took too long to respond due to a connection issue. Retry to continue.',
+    })
 
-    if (!user) redirect('/login')
-    if (!gym || !role) redirect('/access-pending')
-    if (role !== 'owner') redirect('/dashboard')
+    if (!auth.ok) return auth.fallback
+
+    const { gym } = auth.ctx
 
     const adminClient = createAdminClient()
     const { data, error } = await adminClient
@@ -16,15 +20,15 @@ export default async function StaffPage() {
         .select('id, gym_id, user_id, full_name, phone, role, specialization, is_active, created_at')
         .eq('gym_id', gym.id)
         .order('created_at', { ascending: false })
-    
+
     if (error) {
         console.log('[STAFF SELECT ERROR]', {
             message: error.message,
             code: error.code,
             details: error.details,
             hint: error.hint,
-        });
-        }
+        })
+    }
 
     const rawRows = data || []
     const neededUserIds = new Set(

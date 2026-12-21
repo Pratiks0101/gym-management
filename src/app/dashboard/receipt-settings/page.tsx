@@ -1,14 +1,17 @@
 import { getReceiptSettings } from '@/app/actions/receipt-settings'
-import { getAuthGymContext } from '@/lib/supabase/auth-context'
-import { redirect } from 'next/navigation'
+import { requireDashboardAuth } from '@/lib/supabase/require-dashboard-auth'
 import { ReceiptSettingsForm } from '@/components/ReceiptSettingsForm'
 
 export default async function ReceiptSettingsPage() {
-    const { user, gym, role } = await getAuthGymContext()
-    if (!user) redirect('/login')
-    if (!gym || !role) redirect('/access-pending')
-    if (role !== 'owner') redirect('/dashboard')
-        
+    const auth = await requireDashboardAuth({
+        metricLabel: 'dashboard.receipt-settings.page.auth',
+        requireRole: 'owner',
+        accessDeniedMessage: 'Only gym owners can configure receipt settings.',
+        timeoutMessage: 'Session or gym details took too long to respond due to a connection issue. Retry to continue.',
+    })
+
+    if (!auth.ok) return auth.fallback
+
     const { data, error } = await getReceiptSettings()
 
     return (

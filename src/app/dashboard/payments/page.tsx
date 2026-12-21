@@ -1,13 +1,16 @@
 import { getPaymentLogs } from "@/app/actions/payments"
-import { getAuthGymContext } from "@/lib/supabase/auth-context"
-import PaymentSort from "@/components/PaymentSort" 
-import { redirect } from "next/navigation"
+import { requireDashboardAuth } from "@/lib/supabase/require-dashboard-auth"
+import PaymentSort from "@/components/PaymentSort"
 
 export default async function PaymentsPage() {
-    const { user, gym, role } = await getAuthGymContext()
-    if (!user) redirect('/login')
-    if (!gym || !role) redirect('/access-pending')
-    if (role !== 'owner') redirect('/dashboard')
+    const auth = await requireDashboardAuth({
+        metricLabel: 'dashboard.payments.page.auth',
+        requireRole: 'owner',
+        accessDeniedMessage: 'Only gym owners can view payment logs.',
+        timeoutMessage: 'Session or gym details took too long to respond due to a connection issue. Retry to continue.',
+    })
+
+    if (!auth.ok) return auth.fallback
 
     const { data: payments = [], error } = await getPaymentLogs()
 
@@ -23,7 +26,6 @@ export default async function PaymentsPage() {
 
     return (
         <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
-
             <div>
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-slate-900 dark:text-white">
                     Payment Logs
@@ -32,7 +34,6 @@ export default async function PaymentsPage() {
                     Real-time statement of all incoming membership payments.
                 </p>
             </div>
-
 
             <PaymentSort initialPayments={normalizedPayments} />
         </div>

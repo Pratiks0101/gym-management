@@ -1,28 +1,50 @@
 'use client'
 
-import { deleteMembershipPlan } from "@/app/actions/plans"
-import { useState } from "react"
-import { Loader2 } from "lucide-react"
+import { deleteMembershipPlan } from '@/app/actions/plans'
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { Loader2 } from 'lucide-react'
 
 type DeletePlanButtonProps = {
     planId: string
     planName: string
+    onError?: (message: string) => void
 }
 
-export function DeletePlanButton({ planId, planName }: DeletePlanButtonProps) {
-
+export function DeletePlanButton({ planId, planName, onError }: DeletePlanButtonProps) {
+    const router = useRouter()
     const [isDeleting, setIsDeleting] = useState(false)
 
-    const handleDelete = async (e: React.SubmitEvent<HTMLFormElement>) => {
+    const handleDelete = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault()
-        const confirmed = window.confirm(`Are you sure you want to delete "${planName}"? This action cannot be undone.`)
+        const confirmed = window.confirm(
+            `Are you sure you want to delete "${planName}"? This action cannot be undone.`
+        )
         if (!confirmed) return
 
         setIsDeleting(true)
         try {
-            await deleteMembershipPlan(planId)
+            const res = await deleteMembershipPlan(planId)
+            if (!res?.success) {
+                const msg =
+                    res?.error ||
+                    'Cannot delete this plan while subscriptions exist. Mark it inactive instead.'
+                if (onError) {
+                    onError(msg)
+                } else {
+                    alert(msg)
+                }
+                return
+            }
+            router.refresh()
         } catch (error: unknown) {
-            alert(error instanceof Error ? error.message : 'Failed to delete plan')
+            const msg = error instanceof Error ? error.message : 'Failed to delete plan'
+            if (onError) {
+                onError(msg)
+            } else {
+                alert(msg)
+            }
+        } finally {
             setIsDeleting(false)
         }
     }

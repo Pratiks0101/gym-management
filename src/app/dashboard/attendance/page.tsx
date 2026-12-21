@@ -1,14 +1,18 @@
-import { getAuthGymContext } from "@/lib/supabase/auth-context"
-import { getLocalTodayIso } from "@/lib/dates"
+import { requireDashboardAuth } from "@/lib/supabase/require-dashboard-auth"
+import { getIstTodayIso } from "@/lib/dates"
 import { AttendanceClientView } from "@/components/AttendanceClientView"
-import { redirect } from "next/navigation"
 
 export default async function AttendancePage() {
-    const { supabase, user, gym, role } = await getAuthGymContext()
-    if (!user) redirect('/login')
-    if (!gym || !role) redirect('/access-pending')
+    const auth = await requireDashboardAuth({
+        metricLabel: 'dashboard.attendance.page.auth',
+        timeoutMessage: 'Session or gym details took too long to respond due to a connection issue. Retry to continue.',
+    })
 
-    const todayStr = getLocalTodayIso()
+    if (!auth.ok) return auth.fallback
+
+    const { supabase, gym } = auth.ctx
+
+    const todayStr = getIstTodayIso()
     const startOfDayIso = new Date(`${todayStr}T00:00:00+05:30`).toISOString()
 
     // Parallel fetch: Members AND Today's Attendance (used for both checked-in set & recent logs)

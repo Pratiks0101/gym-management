@@ -2,7 +2,9 @@
 
 import { cache } from 'react'
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
-import { getLocalTodayIso } from '@/lib/dates'
+import { getIstTodayIso } from '@/lib/dates'
+import { safeQueryWithFallback } from '@/lib/resilience'
+import { measureAsync } from '@/lib/performance'
 
 export type RevenueTrendPoint = {
     month: string
@@ -52,7 +54,11 @@ const EMPTY_METRICS: DashboardMetricsPayload = {
 }
 
 async function resolveVerifiedChartContext(requestedGymId?: string) {
-    const { supabase, user, gym, role } = await getAuthGymContext()
+    const auth = await getAuthGymContext()
+    if (auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout') {
+        return null
+    }
+    const { supabase, user, gym, role } = auth
     if (!user || !gym || !role) {
         return null
     }
@@ -71,19 +77,35 @@ export const getCachedDashboardMetrics = cache(
         const ctx = await resolveVerifiedChartContext(gymId)
         if (!ctx) return EMPTY_METRICS
 
-        const safeToday = todayStr || getLocalTodayIso()
-        const { data, error } = await ctx.supabase.rpc('get_dashboard_metrics', {
-            p_gym_id: ctx.gymId,
-            p_today_str: safeToday,
-        })
+        const safeToday = todayStr || getIstTodayIso()
+        const result = await measureAsync('rpc.get_dashboard_metrics', () =>
+            safeQueryWithFallback({
+                scope: 'dashboard',
+                stage: 'metrics_rpc',
+                timeoutMs: 4500,
+                fallback: null as Record<string, unknown> | null,
+                userMessage: 'Dashboard metrics delayed. Please reload/retry.',
+                userGuidance: 'Reload/retry KPI cards and charts.',
+                run: () =>
+                    ctx.supabase.rpc('get_dashboard_metrics', {
+                        p_gym_id: ctx.gymId,
+                        p_today_str: safeToday,
+                    }),
+            })
+        )
 
-        if (error || !data || typeof data !== 'object') {
-            if (error) console.error('Error fetching dashboard metrics RPC:', error)
+        const raw = result.data
+        if (result.error || !raw || typeof raw !== 'object') {
             return EMPTY_METRICS
         }
-        const raw = data as Record<string, unknown>
-        const revenueTrend = Array.isArray(raw.revenueTrend) ? (raw.revenueTrend as RevenueTrendPoint[]) : []
-        const weeklyAttendanceTrend = Array.isArray(raw.weeklyAttendanceTrend) ? (raw.weeklyAttendanceTrend as WeeklyAttendancePoint[]) : []
+
+        const revenueTrend = Array.isArray(raw.revenueTrend)
+            ? (raw.revenueTrend as RevenueTrendPoint[])
+            : []
+        const weeklyAttendanceTrend = Array.isArray(raw.weeklyAttendanceTrend)
+            ? (raw.weeklyAttendanceTrend as WeeklyAttendancePoint[])
+            : []
+
         return {
             activeMembersCount: Number(raw.activeMembersCount ?? 0),
             todayAttendanceCount: Number(raw.todayAttendanceCount ?? 0),
@@ -100,7 +122,7 @@ export async function getMonthlyRevenueTrend(gymId?: string, useDummy = false) {
 
     if (useDummy) return DUMMY_REVENUE_DATA
 
-    const metrics = await getCachedDashboardMetrics(ctx.gymId, getLocalTodayIso())
+    const metrics = await getCachedDashboardMetrics(ctx.gymId, getIstTodayIso())
     return metrics.revenueTrend
 }
 
@@ -110,6 +132,6 @@ export async function getWeeklyAttendanceTrend(gymId?: string, useDummy = false)
 
     if (useDummy) return DUMMY_WEEKLY_ATTENDANCE_DATA
 
-    const metrics = await getCachedDashboardMetrics(ctx.gymId, getLocalTodayIso())
+    const metrics = await getCachedDashboardMetrics(ctx.gymId, getIstTodayIso())
     return metrics.weeklyAttendanceTrend
-}   
+}

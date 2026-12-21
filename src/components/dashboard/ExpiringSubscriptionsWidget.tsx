@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { Clock, MessageCircle, Search, X } from 'lucide-react'
 import { formatIsoToDDMMYYYY } from '@/lib/dates'
 import { generateMembershipRenewalReminderLink } from '@/lib/whatsapp'
+import type { GymOffer } from '@/app/actions/offers'
 import { PostPaymentDialog, type PostPaymentReceiptData } from '../shared/PostPaymentDialog'
 import RenewMemberModal from '../RenewMemberModal'
 
@@ -32,24 +33,22 @@ type ExpiringProps = {
     expiringSoon: ExpiringSubscription[]
     gymName?: string
     plans: ComponentProps<typeof RenewMemberModal>['plans']
+    offers?: GymOffer[]
 }
 
-export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym', plans }: ExpiringProps) {
+export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym', plans, offers = [] }: ExpiringProps) {
     const router = useRouter()
     const [searchQuery, setSearchQuery] = useState('')
-
     const [receiptOpen, setReceiptOpen] = useState(false)
     const [receiptData, setReceiptData] = useState<PostPaymentReceiptData | null>(null)
 
-    const isScrollable = expiringSoon.length > 5
-
     const filteredExpiring = useMemo(() => {
-        if (!searchQuery.trim()) return expiringSoon
-        const q = searchQuery.toLowerCase()
+        const q = searchQuery.trim().toLowerCase()
+        if (!q) return expiringSoon
         return expiringSoon.filter((sub) => {
-            const fullName = sub.full_name || sub.members?.full_name || ''
+            const fullName = (sub.full_name || sub.members?.full_name || '').toLowerCase()
             const phone = sub.phone || sub.members?.phone || ''
-            return fullName.toLowerCase().includes(q) || phone.includes(q)
+            return fullName.includes(q) || phone.includes(q)
         })
     }, [searchQuery, expiringSoon])
 
@@ -82,7 +81,7 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                     </div>
                 ) : (
                     <div className="space-y-3">
-                        {isScrollable && (
+                        {expiringSoon.length > 5 && (
                             <div className="relative">
                                 <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
                                 <input
@@ -96,6 +95,7 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                                     <button
                                         type="button"
                                         onClick={() => setSearchQuery('')}
+                                        aria-label="Clear search"
                                         className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer"
                                     >
                                         <X className="w-3.5 h-3.5" />
@@ -114,7 +114,7 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                                     const photoUrl = sub.members?.photo_url
                                     const planName = sub.plan_name || sub.membership_plans?.plan_name || sub.plans?.name || 'Standard Plan'
                                     const formattedDate = formatIsoToDDMMYYYY(sub.end_date)
-                                    const rowKey = String(sub.member_id ?? sub.members?.id ?? sub.id)
+                                    const id = String(sub.members?.id ?? sub.member_id ?? sub.id)
 
                                     const whatsappUrl = generateMembershipRenewalReminderLink({
                                         phone,
@@ -124,17 +124,8 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                                         gymName,
                                     })
 
-                                    const memberObj = {
-                                        ...sub.members,
-                                        id: String(sub.members?.id ?? sub.member_id ?? sub.id),
-                                        full_name: fullName,
-                                        phone,
-                                        valid_till: sub.end_date,
-                                        subscriptions: [{ end_date: sub.end_date }],
-                                    }
-
                                     return (
-                                        <div key={rowKey} className="py-3 flex items-center justify-between gap-2 sm:gap-3">
+                                        <div key={id || formattedDate} className="py-3 flex items-center justify-between gap-2 sm:gap-3">
                                             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                                                 {photoUrl ? (
                                                     <Image
@@ -179,8 +170,16 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                                                     </a>
 
                                                     <RenewMemberModal
-                                                        member={memberObj}
+                                                        member={{
+                                                            ...sub.members,
+                                                            id,
+                                                            full_name: fullName,
+                                                            phone,
+                                                            valid_till: sub.end_date,
+                                                            subscriptions: [{ end_date: sub.end_date }],
+                                                        }}
                                                         plans={plans}
+                                                        offers={offers}
                                                         showText={true}
                                                         onSuccess={handleRenewalSuccess}
                                                     />
@@ -194,6 +193,7 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                     </div>
                 )}
             </div>
+
             <PostPaymentDialog
                 open={receiptOpen}
                 onClose={handleReceiptClose}

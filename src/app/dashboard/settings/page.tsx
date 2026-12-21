@@ -1,17 +1,17 @@
-import { redirect } from 'next/navigation'
-import { getAuthGymContext } from '@/lib/supabase/auth-context'
+import { requireDashboardAuth } from '@/lib/supabase/require-dashboard-auth'
 import { SettingsClient } from '@/components/settings/SettingsClient'
-import { measureAsync } from '@/lib/performace'
 
 export default async function DashboardSettingsPage() {
-    const { user, gym, role } = await measureAsync(
-        'DashboardSettingsPage.getAuthGymContext',
-        () => getAuthGymContext()
-    )
+    const auth = await requireDashboardAuth({
+        metricLabel: 'dashboard.settings.page.auth',
+        requireRole: 'owner',
+        accessDeniedMessage: 'Only gym owners can access gym settings.',
+        timeoutMessage: 'Session or gym details took too long to respond due to a connection issue. Retry to continue.',
+    })
 
-    if (!user) redirect('/login')
-    if (!gym || !role) redirect('/access-pending')
-    if (role !== 'owner') redirect('/dashboard')
+    if (!auth.ok) return auth.fallback
+
+    const { user, gym } = auth.ctx
 
     return (
         <div className="p-5 sm:p-6 space-y-6 max-w-4xl mx-auto">

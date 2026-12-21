@@ -2,7 +2,7 @@
 
 import { revalidatePath } from 'next/cache'
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
-import { getLocalTodayIso } from '@/lib/dates'
+import { getIstTodayIso } from '@/lib/dates'
 
 export type ReceiptSettingsData = {
     gym_id: string
@@ -29,8 +29,8 @@ export type SaveReceiptSettingsInput = {
     footer_note: string
 }
 
-const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/;
-const DEFAULT_FOOTER_NOTE = "Thank you for training with us!"
+const GSTIN_REGEX = /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/
+const DEFAULT_FOOTER_NOTE = 'Thank you for training with us!'
 
 function normalizePrefix(rawPrefix: string): string {
     const cleaned = rawPrefix
@@ -40,16 +40,13 @@ function normalizePrefix(rawPrefix: string): string {
         .replace(/^-+|-+$/g, '')
         .slice(0, 15)
 
-    if (!cleaned) return "RCP-"
+    if (!cleaned) return 'RCP-'
     return `${cleaned}-`
 }
 
 function normalizeGst(rawGst?: string | null): string | null {
     if (!rawGst) return null
-    const cleaned = rawGst
-        .trim()
-        .toUpperCase()
-        .replace(/\s+/g, '')
+    const cleaned = rawGst.trim().toUpperCase().replace(/\s+/g, '')
     return cleaned.length > 0 ? cleaned : null
 }
 
@@ -72,7 +69,11 @@ function sanitizeLogoUrl(rawUrl?: string | null, fallbackUrl?: string | null): s
 }
 
 async function requireOwnerReceiptContext(requestedGymId?: string) {
-    const { supabase, user, gym, role } = await getAuthGymContext()
+    const auth = await getAuthGymContext()
+    if (auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout') {
+        return { error: 'Connection delayed while verifying your session. Please retry.' as const }
+    }
+    const { supabase, user, gym, role } = auth
     if (!user) {
         return { error: 'User not authenticated' as const }
     }
@@ -110,7 +111,7 @@ export async function getReceiptSettings(): Promise<{
         .maybeSingle()
 
     if (settingsError) {
-        console.error("getReceiptSettings settingsError:", settingsError)
+        console.error('getReceiptSettings settingsError:', settingsError)
         return { data: null, error: 'Failed to fetch receipt settings' }
     }
 
@@ -126,10 +127,10 @@ export async function getReceiptSettings(): Promise<{
                 gym_name: existing.gym_name,
                 logo_url: syncedLogoUrl,
                 show_logo: Boolean(existing.show_logo && syncedLogoUrl),
-                address: existing.address ?? "",
-                phone: existing.phone ?? "",
+                address: existing.address ?? '',
+                phone: existing.phone ?? '',
                 gst_number: normalizeGst(existing.gst_number) ?? null,
-                receipt_prefix: normalizePrefix(existing.receipt_prefix || "RCP-"),
+                receipt_prefix: normalizePrefix(existing.receipt_prefix || 'RCP-'),
                 footer_note: existing.footer_note ?? DEFAULT_FOOTER_NOTE,
             },
         }
@@ -139,13 +140,13 @@ export async function getReceiptSettings(): Promise<{
         data: {
             gym_id: gym.id,
             is_onboarded: isOnboarded,
-            gym_name: gym.name || "",
+            gym_name: gym.name || '',
             logo_url: gymLogoUrl,
             show_logo: Boolean(gymLogoUrl),
-            address: "",
-            phone: "",
+            address: '',
+            phone: '',
             gst_number: null,
-            receipt_prefix: "RCP-",
+            receipt_prefix: 'RCP-',
             footer_note: DEFAULT_FOOTER_NOTE,
         },
     }
@@ -182,7 +183,7 @@ export async function saveReceiptSettings(input: SaveReceiptSettingsInput): Prom
     const trimmedAddress = input.address.trim().slice(0, 300)
     const trimmedPhone = input.phone.trim().slice(0, 30)
     const trimmedFooter = input.footer_note.trim().slice(0, 200) || DEFAULT_FOOTER_NOTE
-    const todayIso = getLocalTodayIso()
+    const todayIso = getIstTodayIso()
 
     const payload = {
         gym_id: gym.id,
@@ -204,7 +205,7 @@ export async function saveReceiptSettings(input: SaveReceiptSettingsInput): Prom
         .single()
 
     if (saveError) {
-        console.error("saveReceiptSettings saveError:", saveError)
+        console.error('saveReceiptSettings saveError:', saveError)
         return { success: false, error: 'Failed to save receipt settings' }
     }
 
@@ -218,8 +219,8 @@ export async function saveReceiptSettings(input: SaveReceiptSettingsInput): Prom
             gym_name: saved.gym_name,
             logo_url: saved.logo_url,
             show_logo: saved.show_logo,
-            address: saved.address ?? "",
-            phone: saved.phone ?? "",
+            address: saved.address ?? '',
+            phone: saved.phone ?? '',
             gst_number: saved.gst_number ?? null,
             receipt_prefix: saved.receipt_prefix,
             footer_note: saved.footer_note,
@@ -249,7 +250,7 @@ export async function activateGymOnboarding(gymId: string): Promise<{
             .eq('id', gym.id)
 
         if (updateError) {
-            console.error("activateGymOnboarding updateError:", updateError)
+            console.error('activateGymOnboarding updateError:', updateError)
             return { success: false, error: 'Failed to activate gym onboarding' }
         }
     }

@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useEffect, useRef } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { CheckCircle2, Download, Loader2, MessageCircle, Share2, X } from 'lucide-react'
 import { toPng } from 'html-to-image'
@@ -19,6 +19,7 @@ export type PostPaymentReceiptData = {
     receiptNumber: string
     receiptDate: string
     paymentMode: string
+    validFrom?: string
     validUntil?: string
     memberName: string
     memberPhone?: string
@@ -183,6 +184,7 @@ function PostPaymentDialogContent({
         paymentMode: currentReceipt.paymentMode,
         discountAmount: currentReceipt.discountAmount,
         dueAmount: currentReceipt.dueAmount,
+        validFrom: currentReceipt.validFrom,
         validUntil: currentReceipt.validUntil,
     }
 
@@ -322,6 +324,7 @@ function PostPaymentDialogContent({
                 receiptNumber={currentReceipt.receiptNumber}
                 receiptDate={currentReceipt.receiptDate}
                 paymentMode={currentReceipt.paymentMode}
+                validFrom={currentReceipt.validFrom}
                 validUntil={currentReceipt.validUntil}
                 memberName={currentReceipt.memberName}
                 memberPhone={currentReceipt.memberPhone}

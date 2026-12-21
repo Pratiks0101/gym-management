@@ -4,12 +4,13 @@ import { useState, useMemo } from "react"
 import { useRouter } from "next/navigation"
 import { PostPaymentDialog, type PostPaymentReceiptData } from "@/components/shared/PostPaymentDialog"
 import Image from "next/image"
-import { AlertCircle, Search, X } from "lucide-react"
+import { AlertCircle, ArrowUpDown, Search, X } from "lucide-react"
 import { getInitials } from "@/lib/utils"
 import { formatIsoToDDMMYYYY } from "@/lib/dates"
 import { getMemberStatus } from "@/lib/subscription"
 import RenewMemberModal from "@/components/RenewMemberModal"
 import ClearDueButton from "@/components/ClearDueButton"
+import type { OfferOption } from "@/components/RegisterMemberForm"
 import {
     Table,
     TableBody,
@@ -34,6 +35,8 @@ type MemberSubscription = {
     start_date?: string | null
     end_date?: string | null
     due_amount?: number | string | null
+    offer_id?: string | null
+    offers?: { id?: string; name?: string | null } | null
     membership_plans?: MembershipPlan | null
 }
 
@@ -49,16 +52,33 @@ type Member = {
 type MembersTableListProps = {
     initialMembers: Member[]
     activePlans: MembershipPlan[]
+    offers?: OfferOption[]
     isOwner?: boolean
 }
 
-export default function MembersTableList({ initialMembers, activePlans, isOwner = false }: MembersTableListProps) {
+export default function MembersTableList({
+    initialMembers,
+    activePlans,
+    offers = [],
+    isOwner = false,
+}: MembersTableListProps) {
     const router = useRouter()
-    const [selectedDuration, setSelectedDuration] = useState<string>('all')
+    const [selectedFilter, setSelectedFilter] = useState<string>('all')
+    const [sortOffersFirst, setSortOffersFirst] = useState(false)
     const [searchTerm, setSearchTerm] = useState('')
 
     const [receiptOpen, setReceiptOpen] = useState(false)
     const [receiptData, setReceiptData] = useState<PostPaymentReceiptData | null>(null)
+
+    const offerNameById = useMemo(() => {
+        const map = new Map<string, string>()
+        for (const offer of offers) {
+            if (offer.id && offer.name) {
+                map.set(String(offer.id), offer.name)
+            }
+        }
+        return map
+    }, [offers])
 
     const processedMembers = useMemo(() => {
         return initialMembers.map((member) => {
@@ -73,6 +93,12 @@ export default function MembersTableList({ initialMembers, activePlans, isOwner 
             const hasPendingDue = rawDue > 0
             const dueAmount = isOwner ? rawDue : 0
 
+            const latestOfferId = latestSub?.offer_id ? String(latestSub.offer_id) : null
+            const latestOfferName =
+                latestSub?.offers?.name ||
+                (latestOfferId ? offerNameById.get(latestOfferId) || null : null)
+            const isOfferEnrolled = Boolean(latestOfferId || latestOfferName)
+
             return {
                 ...member,
                 latestSub,
@@ -82,22 +108,37 @@ export default function MembersTableList({ initialMembers, activePlans, isOwner 
                 durationMonths,
                 hasPendingDue,
                 dueAmount,
+                latestOfferId,
+                latestOfferName,
+                isOfferEnrolled,
             }
         })
-    }, [initialMembers, isOwner])
+    }, [initialMembers, isOwner, offerNameById])
+
+    const offerEnrolledCount = useMemo(
+        () => processedMembers.filter((m) => m.isOfferEnrolled).length,
+        [processedMembers]
+    )
 
     const filteredMembers = useMemo(() => {
-        return processedMembers.filter((member) => {
-            const nameMatch = member.full_name?.toLowerCase().includes(searchTerm.toLowerCase())
-            const phoneMatch = member.phone?.includes(searchTerm)
-            const matchesSearch = nameMatch || phoneMatch
+        const query = searchTerm.trim().toLowerCase()
+
+        const list = processedMembers.filter((member) => {
+            const nameMatch = member.full_name?.toLowerCase().includes(query)
+            const phoneMatch = query ? member.phone?.toLowerCase().includes(query) : true
+            const matchesSearch = !query || nameMatch || phoneMatch
 
             if (!matchesSearch) return false
-            if (selectedDuration === 'all') return true
+            if (selectedFilter === 'all') return true
+            if (selectedFilter === 'offers') return member.isOfferEnrolled
 
-            return String(member.durationMonths) === selectedDuration
+            return String(member.durationMonths) === selectedFilter
         })
-    }, [processedMembers, searchTerm, selectedDuration])
+
+        if (!sortOffersFirst) return list
+
+        return [...list].sort((a, b) => Number(b.isOfferEnrolled) - Number(a.isOfferEnrolled))
+    }, [processedMembers, searchTerm, selectedFilter, sortOffersFirst])
 
     const availableDurations = useMemo(() => {
         const durations = activePlans
@@ -109,11 +150,26 @@ export default function MembersTableList({ initialMembers, activePlans, isOwner 
 
     return (
         <div className="space-y-4">
-            {/* Top Bar: Header + Search */}
+            {/* Top Bar: Header + Sort + Search */}
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                <h2 className="text-lg font-bold text-slate-900 dark:text-white">
-                    Registered Members ({filteredMembers.length})
-                </h2>
+                <div className="flex items-center gap-2.5 flex-wrap">
+                    <h2 className="text-lg font-bold text-slate-900 dark:text-white">
+                        Registered Members ({filteredMembers.length})
+                    </h2>
+
+                    <button
+                        type="button"
+                        onClick={() => setSortOffersFirst((prev) => !prev)}
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-semibold border transition cursor-pointer ${
+                            sortOffersFirst
+                                ? "bg-emerald-600 text-white border-emerald-600"
+                                : "bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800"
+                        }`}
+                    >
+                        <ArrowUpDown className="w-3.5 h-3.5" />
+                        <span>Offers First</span>
+                    </button>
+                </div>
 
                 {/* Search Box */}
                 <div className="relative w-full sm:w-64">
@@ -137,14 +193,14 @@ export default function MembersTableList({ initialMembers, activePlans, isOwner 
                 </div>
             </div>
 
-            {/* Duration Filter Bar */}
+            {/* Duration & Offer Filter Bar */}
             <div className="w-full max-w-full min-w-0 overflow-x-auto bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700">
                 <div className="flex items-center gap-1 w-max min-w-full">
                     <button
                         type="button"
-                        onClick={() => setSelectedDuration('all')}
+                        onClick={() => setSelectedFilter('all')}
                         className={`shrink-0 flex-1 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-all text-center whitespace-nowrap cursor-pointer ${
-                            selectedDuration === 'all'
+                            selectedFilter === 'all'
                                 ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200/50 dark:border-slate-700"
                                 : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                         }`}
@@ -152,13 +208,25 @@ export default function MembersTableList({ initialMembers, activePlans, isOwner 
                         All Members
                     </button>
 
+                    <button
+                        type="button"
+                        onClick={() => setSelectedFilter('offers')}
+                        className={`shrink-0 flex-1 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-all text-center whitespace-nowrap cursor-pointer ${
+                            selectedFilter === 'offers'
+                                ? "bg-emerald-600 text-white shadow-xs"
+                                : "text-emerald-700 dark:text-emerald-400 hover:bg-emerald-500/10"
+                        }`}
+                    >
+                        Offer Enrolled ({offerEnrolledCount})
+                    </button>
+
                     {availableDurations.map((duration) => (
                         <button
                             type="button"
                             key={duration}
-                            onClick={() => setSelectedDuration(String(duration))}
+                            onClick={() => setSelectedFilter(String(duration))}
                             className={`shrink-0 flex-1 px-2.5 sm:px-3 py-1.5 text-[11px] sm:text-xs font-semibold rounded-lg transition-all text-center whitespace-nowrap cursor-pointer ${
-                                selectedDuration === String(duration)
+                                selectedFilter === String(duration)
                                     ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs border border-slate-200/50 dark:border-slate-700"
                                     : "text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white"
                             }`}
@@ -174,6 +242,8 @@ export default function MembersTableList({ initialMembers, activePlans, isOwner 
                 <div className="border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-8 text-center bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 text-sm">
                     {searchTerm ? (
                         <>No members matching &quot;<strong className="text-slate-700 dark:text-slate-300">{searchTerm}</strong>&quot;</>
+                    ) : selectedFilter === 'offers' ? (
+                        <>No members currently enrolled under a special offer.</>
                     ) : (
                         <>No members found for this plan duration filter.</>
                     )}
@@ -228,7 +298,14 @@ export default function MembersTableList({ initialMembers, activePlans, isOwner 
                                         </TableCell>
 
                                         <TableCell className="text-slate-800 dark:text-slate-200 font-semibold text-xs sm:text-sm">
-                                            {member.planName}
+                                            <div className="flex flex-wrap items-center gap-1.5">
+                                                <span>{member.planName}</span>
+                                                {member.isOfferEnrolled && (
+                                                    <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                                                        {member.latestOfferName || 'Offer'}
+                                                    </span>
+                                                )}
+                                            </div>
                                         </TableCell>
 
                                         <TableCell className="text-slate-600 dark:text-slate-400 text-xs sm:text-sm">
@@ -283,6 +360,7 @@ export default function MembersTableList({ initialMembers, activePlans, isOwner 
                                                         plan_name: plan.plan_name ?? '',
                                                         duration_months: Number(plan.duration_months ?? 0),
                                                     }))}
+                                                    offers={offers}
                                                 />
 
                                                 <EditMemberModal member={{ ...member, phone: member.phone ?? '' }} />

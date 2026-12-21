@@ -22,6 +22,7 @@ export type ReceiptTemplateProps = {
     receiptNumber: string
     receiptDate: string
     paymentMode: string
+    validFrom?: string
     validUntil?: string
     memberName: string
     memberPhone?: string
@@ -54,6 +55,7 @@ export function ReceiptTemplate({
     receiptNumber,
     receiptDate,
     paymentMode,
+    validFrom,
     validUntil,
     memberName,
     memberPhone,
@@ -175,14 +177,30 @@ export function ReceiptTemplate({
                         </div>
                     </div>
 
-                    <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-300 flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-600 min-w-0">
-                        <span className="wrap-break-word">
-                            Payment Mode: <strong className="text-slate-800">{paymentMode}</strong>
-                        </span>
-                        {validUntil && (
-                            <span className="whitespace-nowrap text-right">
-                                Valid till: <strong className="text-slate-800">{validUntil}</strong>
+                    <div className="px-3 py-1.5 bg-slate-50 border-t border-slate-300 space-y-1 text-[11px] text-slate-600 min-w-0">
+                        <div className="flex items-center justify-between gap-2">
+                            <span className="whitespace-nowrap">
+                                Payment Mode: <strong className="text-slate-900">{paymentMode}</strong>
                             </span>
+                        </div>
+
+                        {(validFrom || validUntil) && (
+                            <div className="flex items-center justify-between gap-3">
+                                <span className="whitespace-nowrap">
+                                    {validFrom ? (
+                                        <>
+                                            Valid From: <strong className="text-slate-900 tabular-nums">{validFrom}</strong>
+                                        </>
+                                    ) : null}
+                                </span>
+                                <span className="whitespace-nowrap text-right">
+                                    {validUntil ? (
+                                        <>
+                                            Valid Till: <strong className="text-slate-900 tabular-nums">{validUntil}</strong>
+                                        </>
+                                    ) : null}
+                                </span>
+                            </div>
                         )}
                     </div>
                 </div>

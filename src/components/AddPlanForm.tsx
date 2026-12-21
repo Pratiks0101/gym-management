@@ -1,24 +1,31 @@
 'use client'
 
-import { useState } from "react"
-import { createMembershipPlan } from "@/app/actions/plans"
-import { Loader2 } from "lucide-react"
+import { useState } from 'react'
+import { useRouter } from 'next/navigation'
+import { createMembershipPlan } from '@/app/actions/plans'
+import { Loader2 } from 'lucide-react'
 
 export function AddPlanForm() {
+    const router = useRouter()
     const [loading, setLoading] = useState(false)
+    const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
-    const handleSubmit = async (e: React.SubmitEvent<HTMLFormElement>) => {
+    const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault()
         const form = e.currentTarget
         setLoading(true)
-
-        const formData = new FormData(form)
+        setErrorMsg(null)
 
         try {
-            await createMembershipPlan(formData)
+            const res = await createMembershipPlan(new FormData(form))
+            if (!res?.success) {
+                setErrorMsg(res?.error || 'Failed to create plan')
+                return
+            }
             form.reset()
+            router.refresh()
         } catch (error: unknown) {
-            alert(error instanceof Error ? error.message : 'Failed to create plan')
+            setErrorMsg(error instanceof Error ? error.message : 'Failed to create plan')
         } finally {
             setLoading(false)
         }
@@ -26,12 +33,18 @@ export function AddPlanForm() {
 
     return (
         <form onSubmit={handleSubmit} className="space-y-4">
+            {errorMsg && (
+                <div className="rounded-lg border border-rose-500/40 bg-rose-950/50 px-3 py-2 text-xs text-rose-300">
+                    {errorMsg}
+                </div>
+            )}
+
             <div>
                 <label htmlFor="name" className="block text-sm font-medium mb-1.5 text-slate-700 dark:text-slate-300">
                     Plan Name
                 </label>
-                <input 
-                    type="text" 
+                <input
+                    type="text"
                     id="name"
                     name="name"
                     placeholder="e.g. Monthly Standard"
@@ -44,8 +57,8 @@ export function AddPlanForm() {
                 <label htmlFor="price" className="block text-sm font-medium mb-1.5 text-slate-700 dark:text-slate-300">
                     Price (₹)
                 </label>
-                <input 
-                    type="number" 
+                <input
+                    type="number"
                     id="price"
                     name="price"
                     placeholder="1000"
@@ -59,7 +72,7 @@ export function AddPlanForm() {
                 <label htmlFor="duration_months" className="block text-sm font-medium mb-1.5 text-slate-700 dark:text-slate-300">
                     Duration (Months)
                 </label>
-                <input 
+                <input
                     type="number"
                     id="duration_months"
                     name="duration_months"
@@ -68,6 +81,21 @@ export function AddPlanForm() {
                     required
                     className="w-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white placeholder:text-slate-400 dark:placeholder:text-slate-500 rounded-lg p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:focus:ring-emerald-400"
                 />
+            </div>
+
+            <div>
+                <label htmlFor="effective_from" className="block text-sm font-medium mb-1.5 text-slate-700 dark:text-slate-300">
+                    Effective From (Optional)
+                </label>
+                <input
+                    type="date"
+                    id="effective_from"
+                    name="effective_from"
+                    className="w-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-white rounded-lg p-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 dark:focus:ring-emerald-400"
+                />
+                <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+                    Leave blank to activate immediately, or pick a future date to schedule it.
+                </p>
             </div>
 
             <button

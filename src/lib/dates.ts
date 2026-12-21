@@ -102,6 +102,12 @@ export function addDaysToIso(isoDate: string, days: number): string {
     return toIsoFromParts(dt.getUTCFullYear(), dt.getUTCMonth(), dt.getUTCDate());
 }
 
+export function getIstTodayIso(referenceDate: Date = new Date()): string {
+    return new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'Asia/Kolkata',
+    }).format(referenceDate);
+}
+
 export function addDaysToDDMMYYYY(ddmmyyyy: string, days: number): string {
     const iso = parseDDMMYYYYToIso(ddmmyyyy);
     return formatIsoToDDMMYYYY(addDaysToIso(iso, days));

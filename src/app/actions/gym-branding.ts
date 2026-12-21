@@ -15,7 +15,11 @@ function extractStoragePathFromUrl(publicUrl: string | null) {
 }
 
 async function requireOwnerGymContext() {
-    const { supabase, user, gym, role } = await getAuthGymContext()
+    const auth = await getAuthGymContext()
+    if (auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout') {
+        throw new Error('Session verification delayed due to a connection stall. Please retry.')
+    }
+    const { supabase, user, gym, role } = auth
     if (!user) {
         throw new Error('User not authenticated')
     }
@@ -29,100 +33,104 @@ async function requireOwnerGymContext() {
 }
 
 export async function uploadGymBranding(formData: FormData) {
-    const { supabase, gym } = await requireOwnerGymContext()
+    try {
+        const { supabase, gym } = await requireOwnerGymContext()
 
-    const kind = formData.get('kind') as 'logo' | 'banner' | null
-    const file = formData.get('file') as File | null
+        const kind = formData.get('kind') as 'logo' | 'banner' | null
+        const file = formData.get('file') as File | null
 
-    if (!kind || (kind !== 'logo' && kind !== 'banner')) {
-        throw new Error('Invalid branding type')
-    }
-    if (!file || file.size === 0 || file.name === undefined) {
-        throw new Error('Please select an image file to upload')
-    }
-    if (!file.type.startsWith('image/')) {
-        throw new Error('Only image files are allowed')
-    }
-    if (file.size > MAX_SIZE_BYTES) {
-        throw new Error('File size exceeds the maximum limit of 2MB')
-    }
-
-    const { data: gymData, error: gymError } = await supabase
-        .from('gyms')
-        .select('id, name, logo_url, banner_url')
-        .eq('id', gym.id)
-        .single()
-
-    if (gymError || !gymData) {
-        throw new Error('Gym profile not found for the logged-in user')
-    }
-
-    const fileExtension = file.name.split('.').pop()?.toLowerCase() || 'png'
-    const filePath = `${gymData.id}/branding/${kind}-${Date.now()}.${fileExtension}`
-
-    const arrayBuffer = await file.arrayBuffer()
-    const buffer = Buffer.from(arrayBuffer)
-
-    const { data: uploadData, error: uploadError } = await supabase.storage
-        .from(BUCKET_NAME)
-        .upload(filePath, buffer, {
-            contentType: file.type || 'image/jpeg',
-            cacheControl: '3600',
-            upsert: false,
-        })
-
-    if (uploadError || !uploadData) {
-        console.error('[uploadGymBranding] upload failed:', {
-            gymId: gymData.id,
-            filePath,
-            error: uploadError,
-        })
-        return { error: uploadError?.message || 'Failed to upload the image' }
-    }
-
-    const { data: publicUrlData } = supabase.storage
-        .from(BUCKET_NAME)
-        .getPublicUrl(uploadData.path)
-
-    const columnName = kind === 'logo' ? 'logo_url' : 'banner_url'
-    const oldUrl = kind === 'logo' ? gymData.logo_url : gymData.banner_url
-
-    const { error: updateError } = await supabase
-        .from('gyms')
-        .update({ [columnName]: publicUrlData.publicUrl })
-        .eq('id', gymData.id)
-
-    if (updateError) {
-        return { error: updateError.message }
-    }
-
-    const oldFilePath = extractStoragePathFromUrl(oldUrl)
-    if (oldFilePath && oldFilePath !== uploadData.path) {
-        await supabase.storage.from(BUCKET_NAME).remove([oldFilePath])
-    }
-
-    if (kind === 'logo') {
-        const { error: receiptSyncError } = await supabase
-            .from('receipt_settings')
-            .upsert(
-                {
-                    gym_id: gymData.id,
-                    gym_name: gymData.name || gym.name || 'Gym',
-                    logo_url: publicUrlData.publicUrl,
-                    show_logo: true,
-                },
-                { onConflict: 'gym_id' }
-            )
-
-        if (receiptSyncError) {
-            console.error('[uploadGymBranding] receipt_settings sync failed:', receiptSyncError)
+        if (!kind || (kind !== 'logo' && kind !== 'banner')) {
+            return { error: 'Invalid branding type' }
         }
-    }
+        if (!file || file.size === 0 || file.name === undefined) {
+            return { error: 'Please select an image file to upload' }
+        }
+        if (!file.type.startsWith('image/')) {
+            return { error: 'Only image files are allowed' }
+        }
+        if (file.size > MAX_SIZE_BYTES) {
+            return { error: 'File size exceeds the maximum limit of 2MB' }
+        }
 
-    revalidatePath('/dashboard')
-    revalidatePath('/dashboard/settings')
-    revalidatePath('/dashboard/receipt-settings')
-    return { publicUrl: publicUrlData.publicUrl, kind }
+        const { data: gymData, error: gymError } = await supabase
+            .from('gyms')
+            .select('id, name, logo_url, banner_url')
+            .eq('id', gym.id)
+            .single()
+
+        if (gymError || !gymData) {
+            return { error: 'Gym profile not found for the logged-in user' }
+        }
+
+        const fileExtension = file.name.split('.').pop()?.toLowerCase() || 'png'
+        const filePath = `${gymData.id}/branding/${kind}-${Date.now()}.${fileExtension}`
+
+        const arrayBuffer = await file.arrayBuffer()
+        const buffer = Buffer.from(arrayBuffer)
+
+        const { data: uploadData, error: uploadError } = await supabase.storage
+            .from(BUCKET_NAME)
+            .upload(filePath, buffer, {
+                contentType: file.type || 'image/jpeg',
+                cacheControl: '3600',
+                upsert: false,
+            })
+
+        if (uploadError || !uploadData) {
+            console.error('[uploadGymBranding] upload failed:', {
+                gymId: gymData.id,
+                filePath,
+                error: uploadError,
+            })
+            return { error: uploadError?.message || 'Failed to upload the image' }
+        }
+
+        const { data: publicUrlData } = supabase.storage
+            .from(BUCKET_NAME)
+            .getPublicUrl(uploadData.path)
+
+        const columnName = kind === 'logo' ? 'logo_url' : 'banner_url'
+        const oldUrl = kind === 'logo' ? gymData.logo_url : gymData.banner_url
+
+        const { error: updateError } = await supabase
+            .from('gyms')
+            .update({ [columnName]: publicUrlData.publicUrl })
+            .eq('id', gymData.id)
+
+        if (updateError) {
+            return { error: updateError.message }
+        }
+
+        const oldFilePath = extractStoragePathFromUrl(oldUrl)
+        if (oldFilePath && oldFilePath !== uploadData.path) {
+            await supabase.storage.from(BUCKET_NAME).remove([oldFilePath])
+        }
+
+        if (kind === 'logo') {
+            const { error: receiptSyncError } = await supabase
+                .from('receipt_settings')
+                .upsert(
+                    {
+                        gym_id: gymData.id,
+                        gym_name: gymData.name || gym.name || 'Gym',
+                        logo_url: publicUrlData.publicUrl,
+                        show_logo: true,
+                    },
+                    { onConflict: 'gym_id' }
+                )
+
+            if (receiptSyncError) {
+                console.error('[uploadGymBranding] receipt_settings sync failed:', receiptSyncError)
+            }
+        }
+
+        revalidatePath('/dashboard')
+        revalidatePath('/dashboard/settings')
+        revalidatePath('/dashboard/receipt-settings')
+        return { publicUrl: publicUrlData.publicUrl, kind }
+    } catch (err: unknown) {
+        return { error: err instanceof Error ? err.message : 'Failed to upload branding' }
+    }
 }
 
 export async function deleteGymBranding(formData: FormData) {
