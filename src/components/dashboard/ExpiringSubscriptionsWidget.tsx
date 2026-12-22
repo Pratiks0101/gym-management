@@ -34,9 +34,11 @@ type ExpiringProps = {
     gymName?: string
     plans: ComponentProps<typeof RenewMemberModal>['plans']
     offers?: GymOffer[]
+    onBeforeRenew?: () => Promise<void> | void
+    isCatalogLoading?: boolean
 }
 
-export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym', plans, offers = [] }: ExpiringProps) {
+export function ExpiringSubscriptionsWidget({expiringSoon, gymName = 'Test Gym', plans, offers = [], onBeforeRenew, isCatalogLoading = false}: ExpiringProps) {
     const router = useRouter()
     const [searchQuery, setSearchQuery] = useState('')
     const [receiptOpen, setReceiptOpen] = useState(false)
@@ -77,7 +79,7 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
 
                 {expiringSoon.length === 0 ? (
                     <div className="p-6 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-lg text-slate-500 dark:text-slate-400 text-sm">
-                        🎉 No subscriptions expiring in the next 7 days.
+                        No subscriptions expiring in the next 7 days.
                     </div>
                 ) : (
                     <div className="space-y-3">
@@ -182,6 +184,8 @@ export function ExpiringSubscriptionsWidget({ expiringSoon, gymName = 'Test Gym'
                                                         offers={offers}
                                                         showText={true}
                                                         onSuccess={handleRenewalSuccess}
+                                                        onBeforeRenew={onBeforeRenew}
+                                                        isCatalogLoading={isCatalogLoading}
                                                     />
                                                 </div>
                                             </div>

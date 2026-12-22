@@ -3,6 +3,7 @@
 import { useMemo, useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createOffer, toggleOfferStatus, deleteOffer, type GymOffer } from '@/app/actions/offers'
+import { invalidateRenewalCatalogCache } from '@/hooks/useRenewalCatalog'
 import { formatIsoToDDMMYYYY } from '@/lib/dates'
 import { Loader2, Sparkles, Tag, Trash2 } from 'lucide-react'
 
@@ -127,7 +128,7 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
                 setFeedbackError(res.error || 'Could not create offer')
                 return
             }
-
+            invalidateRenewalCatalogCache()
             setName('')
             setSpecialPrice('')
             setStartsAt('')
@@ -151,6 +152,7 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
                 setFeedbackError(res.error || 'Could not update offer status')
                 return
             }
+            invalidateRenewalCatalogCache()
             router.refresh()
         } catch (error: unknown) {
             setFeedbackError(error instanceof Error ? error.message : 'Failed to update status')
@@ -174,6 +176,7 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
                 setFeedbackError(res.error || 'Could not delete offer')
                 return
             }
+            invalidateRenewalCatalogCache()
             router.refresh()
         } catch (error: unknown) {
             setFeedbackError(error instanceof Error ? error.message : 'Failed to delete offer')

@@ -1,6 +1,7 @@
 'use client'
 
 import { deleteMembershipPlan } from '@/app/actions/plans'
+import { invalidateRenewalCatalogCache } from '@/hooks/useRenewalCatalog'
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { Loader2 } from 'lucide-react'
@@ -36,6 +37,7 @@ export function DeletePlanButton({ planId, planName, onError }: DeletePlanButton
                 }
                 return
             }
+            invalidateRenewalCatalogCache()
             router.refresh()
         } catch (error: unknown) {
             const msg = error instanceof Error ? error.message : 'Failed to delete plan'

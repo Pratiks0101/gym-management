@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { createMembershipPlan } from '@/app/actions/plans'
+import { invalidateRenewalCatalogCache } from '@/hooks/useRenewalCatalog'
 import { Loader2 } from 'lucide-react'
 
 export function AddPlanForm() {
@@ -22,6 +23,7 @@ export function AddPlanForm() {
                 setErrorMsg(res?.error || 'Failed to create plan')
                 return
             }
+            invalidateRenewalCatalogCache()
             form.reset()
             router.refresh()
         } catch (error: unknown) {

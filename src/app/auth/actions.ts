@@ -19,7 +19,7 @@ export async function login(formData: FormData) {
     })
 
     if (process.env.NODE_ENV === 'development') {
-        console.log('LOGIN DEBUG:', {email, hasUser: Boolean(data?.user), error: error?.message ?? null})
+        console.log('LOGIN DEBUG:', {hasUser: Boolean(data?.user), error: error?.message ?? null})
     }
 
     if (error) {

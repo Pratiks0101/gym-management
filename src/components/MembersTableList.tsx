@@ -1,16 +1,17 @@
 'use client'
 
-import { useState, useMemo } from "react"
+import { useState, useMemo, type ComponentProps } from "react"
 import { useRouter } from "next/navigation"
 import { PostPaymentDialog, type PostPaymentReceiptData } from "@/components/shared/PostPaymentDialog"
 import Image from "next/image"
 import { AlertCircle, ArrowUpDown, Search, X } from "lucide-react"
 import { getInitials } from "@/lib/utils"
-import { formatIsoToDDMMYYYY } from "@/lib/dates"
+import { formatIsoToDDMMYYYY, getIstTodayIso } from "@/lib/dates"
 import { getMemberStatus } from "@/lib/subscription"
 import RenewMemberModal from "@/components/RenewMemberModal"
 import ClearDueButton from "@/components/ClearDueButton"
 import type { OfferOption } from "@/components/RegisterMemberForm"
+import { useRenewalCatalog } from "@/hooks/useRenewalCatalog"
 import {
     Table,
     TableBody,
@@ -27,6 +28,8 @@ type MembershipPlan = {
     price: number
     plan_name?: string | null
     duration_months?: number | string | null
+    is_active?: boolean | null
+    effective_from?: string | null
 }
 
 type MemberSubscription = {
@@ -63,6 +66,29 @@ export default function MembersTableList({
     isOwner = false,
 }: MembersTableListProps) {
     const router = useRouter()
+    const todayIso = useMemo(() => getIstTodayIso(), [])
+    const {
+        plans: catalogPlans,
+        offers: catalogOffers,
+        isLoading: isCatalogLoading,
+        ensureCatalogLoaded,
+    } = useRenewalCatalog(todayIso)
+
+    const effectiveOffers = catalogOffers.length > 0 ? catalogOffers : offers
+    const plansForFilter = catalogPlans.length > 0 ? catalogPlans : activePlans
+
+    const modalPlans = useMemo<ComponentProps<typeof RenewMemberModal>['plans']>(() => {
+        const source = catalogPlans.length > 0 ? catalogPlans : activePlans
+        return source.map((plan) => ({
+            id: String(plan.id),
+            plan_name: String(plan.plan_name ?? ''),
+            price: Number(plan.price ?? 0),
+            duration_months: Number(plan.duration_months ?? 0),
+            is_active: plan.is_active,
+            effective_from: plan.effective_from,
+        }))
+    }, [catalogPlans, activePlans])
+
     const [selectedFilter, setSelectedFilter] = useState<string>('all')
     const [sortOffersFirst, setSortOffersFirst] = useState(false)
     const [searchTerm, setSearchTerm] = useState('')
@@ -72,13 +98,13 @@ export default function MembersTableList({
 
     const offerNameById = useMemo(() => {
         const map = new Map<string, string>()
-        for (const offer of offers) {
+        for (const offer of effectiveOffers) {
             if (offer.id && offer.name) {
                 map.set(String(offer.id), offer.name)
             }
         }
         return map
-    }, [offers])
+    }, [effectiveOffers])
 
     const processedMembers = useMemo(() => {
         return initialMembers.map((member) => {
@@ -141,12 +167,12 @@ export default function MembersTableList({
     }, [processedMembers, searchTerm, selectedFilter, sortOffersFirst])
 
     const availableDurations = useMemo(() => {
-        const durations = activePlans
+        const durations = plansForFilter
             .map((plan) => Number(plan.duration_months))
             .filter((duration) => !isNaN(duration) && duration > 0)
 
         return Array.from(new Set(durations)).sort((a, b) => a - b)
-    }, [activePlans])
+    }, [plansForFilter])
 
     return (
         <div className="space-y-4">
@@ -355,12 +381,10 @@ export default function MembersTableList({
                                                                 : []
                                                         ),
                                                     }}
-                                                    plans={activePlans.map((plan) => ({
-                                                        ...plan,
-                                                        plan_name: plan.plan_name ?? '',
-                                                        duration_months: Number(plan.duration_months ?? 0),
-                                                    }))}
-                                                    offers={offers}
+                                                    plans={modalPlans}
+                                                    offers={effectiveOffers}
+                                                    onBeforeRenew={ensureCatalogLoaded}
+                                                    isCatalogLoading={isCatalogLoading}
                                                 />
 
                                                 <EditMemberModal member={{ ...member, phone: member.phone ?? '' }} />

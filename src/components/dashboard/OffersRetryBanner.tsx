@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useRef, useState, useTransition } from 'react'
+import { invalidateRenewalCatalogCache } from '@/hooks/useRenewalCatalog'
 import { useRouter } from 'next/navigation'
 import { AlertTriangle, RefreshCw } from 'lucide-react'
 
@@ -30,13 +31,13 @@ export function OffersRetryBanner({
 
     const handleRetry = () => {
         if (busy) return
+        invalidateRenewalCatalogCache()
         setIsReloading(true)
 
         if (timerRef.current) clearTimeout(timerRef.current)
         timerRef.current = setTimeout(() => {
             setIsReloading(false)
         }, RETRY_RESET_MS)
-
         startTransition(() => {
             router.refresh()
         })

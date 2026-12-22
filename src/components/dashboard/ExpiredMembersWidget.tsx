@@ -32,9 +32,11 @@ type ExpiredProps = {
     gymName?: string
     plans: ComponentProps<typeof RenewMemberModal>['plans']
     offers?: GymOffer[]
+    onBeforeRenew?: () => Promise<void> | void
+    isCatalogLoading?: boolean
 }
 
-export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', plans, offers = [] }: ExpiredProps) {
+export function ExpiredMembersWidget({expiredMembers, gymName = 'Test Gym', plans, offers = [], onBeforeRenew, isCatalogLoading = false}: ExpiredProps) {
     const router = useRouter()
     const [searchQuery, setSearchQuery] = useState('')
     const [receiptOpen, setReceiptOpen] = useState(false)
@@ -69,7 +71,7 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
 
             {expiredMembers.length === 0 ? (
                 <div className="p-6 text-center border border-dashed border-slate-200 dark:border-slate-800 rounded-lg text-slate-500 dark:text-slate-400 text-sm">
-                    ✅ No expired memberships found.
+                    No expired memberships found.
                 </div>
             ) : (
                 <div className="space-y-3">
@@ -166,6 +168,8 @@ export function ExpiredMembersWidget({ expiredMembers, gymName = 'Test Gym', pla
                                                 offers={offers}
                                                 showText={true}
                                                 onSuccess={onSuccess}
+                                                onBeforeRenew={onBeforeRenew}
+                                                isCatalogLoading={isCatalogLoading}
                                             />
                                         </div>
                                     </div>

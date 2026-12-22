@@ -29,15 +29,16 @@ export function ResetPasswordForm({ updatePasswordAction }: ResetPasswordFormPro
             return
         }
 
-        if(newPassword !== confirmPassword) {
+        if (newPassword !== confirmPassword) {
             setError('Passwords do not match.')
             return
         }
+
         setIsUpdating(true)
 
         try {
             const result = await updatePasswordAction(newPassword)
-            if(result?.error) {
+            if (result?.error) {
                 setError(result.error)
                 setIsUpdating(false)
             }
@@ -50,56 +51,56 @@ export function ResetPasswordForm({ updatePasswordAction }: ResetPasswordFormPro
                 err.digest.includes('NEXT_REDIRECT')
             ) {
                 throw err
+            }
+            console.error('Error updating password:', err)
+            setError('An error occurred while updating the password.')
+            setIsUpdating(false)
         }
-        console.error('Error updating password:', err)
-        setError('An error occurred while updating the password.')
-        setIsUpdating(false)
     }
-}
 
-return (
-    <form key="reset-password-form" onSubmit={handleSubmit} className="space-y-4">
-        <div className="space-y-2">
-            <Label htmlFor="newPassword">New Password</Label>
-            <Input 
-                id="newPassword"
-                name="newPassword"
-                type="password"
-                value={newPassword}
-                onChange={(e) => setNewPassword(e.target.value)}
-                required
-            />
-        </div>
-        <div className="space-y-2">
-            <Label htmlFor="confirmPassword">Confirm Password</Label>
-            <Input 
-                id="confirmPassword"
-                name="confirmPassword"
-                type="password"
-                value={confirmPassword}
-                onChange={(e) => setConfirmPassword(e.target.value)}
-                required
-            />
-        </div>
+    return (
+        <form key="reset-password-form" onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-2">
+                <Label htmlFor="newPassword">New Password</Label>
+                <Input
+                    id="newPassword"
+                    name="newPassword"
+                    type="password"
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    required
+                />
+            </div>
+            <div className="space-y-2">
+                <Label htmlFor="confirmPassword">Confirm Password</Label>
+                <Input
+                    id="confirmPassword"
+                    name="confirmPassword"
+                    type="password"
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    required
+                />
+            </div>
 
-        {error && (
-            <p className="text-sm text-destructive font-medium">{error}</p>
-        )}
-        
-        <Button 
-            type="submit" 
-            disabled={isUpdating}
-            className="w-full mt-2 cursor-pointer flex items-center justify-center gap-2"
-        >
-            {isUpdating ? (
-                <>
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                    <span>Updating Password...</span>
-                </>
-            ) : (
-                <span>Update Password</span>
+            {error && (
+                <p className="text-sm text-destructive font-medium">{error}</p>
             )}
-        </Button>
-    </form>
-)
+
+            <Button
+                type="submit"
+                disabled={isUpdating}
+                className="w-full mt-2 cursor-pointer flex items-center justify-center gap-2"
+            >
+                {isUpdating ? (
+                    <>
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                        <span>Updating Password...</span>
+                    </>
+                ) : (
+                    <span>Update Password</span>
+                )}
+            </Button>
+        </form>
+    )
 }

@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation'
 import { Layers, Tag } from 'lucide-react'
 import { OffersManager } from '@/components/OffersManager'
 import { DeletePlanButton } from '@/components/DeletePlanButton'
+import { invalidateRenewalCatalogCache } from '@/hooks/useRenewalCatalog'
 import { activatePlanNow, togglePlanStatus } from '@/app/actions/plans'
 import { getPlanBucket, type PlanBucket } from '@/lib/plans'
 import { getIstTodayIso } from '@/lib/dates'
@@ -80,6 +81,7 @@ export function PlansAndOffersTabs({
                     setActionError(res?.error || 'Failed to update plan status')
                     return
                 }
+                invalidateRenewalCatalogCache()
                 router.refresh()
             } finally {
                 setBusyPlanId(null)
@@ -97,6 +99,7 @@ export function PlansAndOffersTabs({
                     setActionError(res?.error || 'Failed to activate plan')
                     return
                 }
+                invalidateRenewalCatalogCache()
                 router.refresh()
             } finally {
                 setBusyPlanId(null)
