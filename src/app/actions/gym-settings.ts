@@ -65,7 +65,21 @@ export async function updateGymProfile(input: UpdateGymProfileInput) {
         console.error('Failed to update gym profile:', error)
         return { success: false, error: error.message }
     }
+
+    const { error: receiptSyncError } = await supabase
+        .from('receipt_settings')
+        .update({
+            gym_name: name,
+            phone: phone || '',
+            logo_url: logoUrl,
+        })
+        .eq('gym_id', gym.id)
+        
+    if (receiptSyncError) {
+        console.error('Failed to sync receipt settings with gym profile:', receiptSyncError)
+    }
     revalidatePath('/dashboard')
+    revalidatePath('/dashboard/posters')
     revalidatePath('/dashboard/settings')
     revalidatePath('/dashboard/receipt-settings')
 
