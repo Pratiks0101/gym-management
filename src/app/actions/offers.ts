@@ -20,6 +20,21 @@ export type GymOffer = {
     plan_ids?: string[]
 }
 
+type AuthGymContext = Awaited<ReturnType<typeof getAuthGymContext>>
+type SupabaseServerClient = AuthGymContext['supabase']
+
+type GymContext =
+    | { error: string }
+    | { supabase: SupabaseServerClient; gymId: string; isOwner: boolean }
+
+type OwnerContext =
+    | { error: string }
+    | { supabase: SupabaseServerClient; gymId: string }
+
+type OwnerOfferContext =
+    | { error: string }
+    | { supabase: SupabaseServerClient; gymId: string; cleanId: string }
+
 const OFFERS_QUERY_TIMEOUT_MS = 5000
 const USER_MSG_LOAD_TIMEOUT =
     'Offers could not be loaded right now due to a temporary connection delay. Please reload this page to try again.'
@@ -36,7 +51,10 @@ class OffersTimeoutError extends Error {
 async function withTimeout<T>(promise: PromiseLike<T>, label: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined
     const timeoutPromise = new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(new OffersTimeoutError(label, OFFERS_QUERY_TIMEOUT_MS)), OFFERS_QUERY_TIMEOUT_MS)
+        timer = setTimeout(
+            () => reject(new OffersTimeoutError(label, OFFERS_QUERY_TIMEOUT_MS)),
+            OFFERS_QUERY_TIMEOUT_MS
+        )
     })
     return await Promise.race([Promise.resolve(promise), timeoutPromise]).finally(() => {
         if (timer) clearTimeout(timer)
@@ -46,14 +64,12 @@ async function withTimeout<T>(promise: PromiseLike<T>, label: string): Promise<T
 function logOffersStall(stage: string, gymId: string, err: unknown, userAction: string) {
     const isTimeout = err instanceof OffersTimeoutError
     const detail = err instanceof Error ? err.message : String(err)
-    const message = `[offers-stall] stage=${stage} gymId=${gymId} timeout=${isTimeout} reason="${detail}" | user_guidance="${userAction}"`
-
+    const msg = `[offers-stall] stage=${stage} gymId=${gymId} timeout=${isTimeout} reason="${detail}" | user_guidance="${userAction}"`
     if (stage === 'list' && isTimeout) {
-        console.warn(message)
-        return
+        console.warn(msg)
+    } else {
+        console.error(msg)
     }
-
-    console.error(message)
 }
 
 async function runOfferOperation<T>(
@@ -67,7 +83,7 @@ async function runOfferOperation<T>(
         const res = await withTimeout(fn(), stage)
         if (res.error) {
             logOffersStall(stage, gymId, res.error.message || 'db error', guidance)
-            return { ok: false, error: USER_MSG_ACTION_TIMEOUT, timedOut: false }
+            return { ok: false, error: fallbackError, timedOut: false }
         }
         return { ok: true, data: res.data }
     } catch (err) {
@@ -77,25 +93,35 @@ async function runOfferOperation<T>(
     }
 }
 
-async function requireGymContext(requireOwner = false) {
+async function requireGymContext(): Promise<GymContext> {
     const auth = await getAuthGymContext()
     if (auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout') {
-        return { error: 'Connection delayed while verifying your session. Please retry.' as const }
+        return { error: 'Connection delayed while verifying your session. Please retry.' }
     }
-    const { supabase, user, gym, role } = auth
-    if (!user) return { error: 'Unauthorized access' as const }
-    if (!gym) return { error: 'Gym not found' as const }
-    if (requireOwner && role !== 'owner') {
-        return { error: 'Unauthorized: Only gym owners can manage offers' as const }
-    }
-    return { supabase, gymId: gym.id }
+    if (!auth.user) return { error: 'Unauthorized access' }
+    if (!auth.gym) return { error: 'Gym not found' }
+    return { supabase: auth.supabase, gymId: auth.gym.id, isOwner: auth.role === 'owner' }
+}
+
+async function requireOwnerContext(): Promise<OwnerContext> {
+    const ctx = await requireGymContext()
+    if ('error' in ctx) return ctx
+    if (!ctx.isOwner) return { error: 'Unauthorized: Only gym owners can manage offers' }
+    return { supabase: ctx.supabase, gymId: ctx.gymId }
+}
+
+async function requireOwnerOfferId(offerId: string): Promise<OwnerOfferContext> {
+    const ctx = await requireOwnerContext()
+    if ('error' in ctx) return ctx
+    const cleanId = String(offerId || '').trim()
+    if (!cleanId) return { error: 'Invalid offer ID' }
+    return { supabase: ctx.supabase, gymId: ctx.gymId, cleanId }
 }
 
 function revalidateOfferViews() {
-    revalidatePath('/dashboard')
-    revalidatePath('/dashboard/plans')
-    revalidatePath('/dashboard/members')
-    revalidatePath('/dashboard/posters')
+    for (const p of ['/dashboard', '/dashboard/plans', '/dashboard/members', '/dashboard/posters']) {
+        revalidatePath(p)
+    }
 }
 
 function normalizeDateToIso(raw: FormDataEntryValue | null): string | null {
@@ -110,13 +136,12 @@ function normalizeDateToIso(raw: FormDataEntryValue | null): string | null {
 }
 
 const fetchCachedOffersByGymId = cache(
-    async (
-        gymId: string
-    ): Promise<{ offers: GymOffer[]; error: string | null; timedOut?: boolean }> => {
+    async (gymId: string): Promise<{ offers: GymOffer[]; error: string | null }> => {
         const supabase = await createClient()
         try {
-            const [{ data: offers, error }, { data: offerPlans, error: planMapError }] =
-                await measureAsync('offers.list', () =>
+            const [{ data: offers, error }, { data: offerPlans, error: planMapError }] = await measureAsync(
+                'offers.list',
+                () =>
                     withTimeout(
                         Promise.all([
                             supabase
@@ -124,15 +149,11 @@ const fetchCachedOffersByGymId = cache(
                                 .select('id, gym_id, name, description, special_price, is_active, starts_at, ends_at, created_at')
                                 .eq('gym_id', gymId)
                                 .order('created_at', { ascending: false }),
-                            supabase
-                                .from('offer_plans')
-                                .select('offer_id, plan_id')
-                                .eq('gym_id', gymId),
+                            supabase.from('offer_plans').select('offer_id, plan_id').eq('gym_id', gymId),
                         ]),
                         'list'
                     )
-                )
-
+            )
             if (error) {
                 logOffersStall('list', gymId, error.message, 'Reload the page and try again.')
                 return { offers: [], error: USER_MSG_LOAD_TIMEOUT }
@@ -161,7 +182,6 @@ const fetchCachedOffersByGymId = cache(
             return {
                 offers: [],
                 error: timedOut ? USER_MSG_LOAD_TIMEOUT : 'Unable to load offers right now. Please refresh the page.',
-                timedOut,
             }
         }
     }
@@ -176,9 +196,10 @@ export async function getOffers() {
 }
 
 export async function createOffer(formData: FormData) {
-    const ctx = await requireGymContext(true)
+    const ctx = await requireOwnerContext()
     if ('error' in ctx) return { success: false, error: ctx.error }
 
+    const { supabase, gymId } = ctx
     const name = String(formData.get('name') || '').trim()
     const rawPrice = String(formData.get('special_price') || '').trim()
     const specialPrice = Number(rawPrice)
@@ -190,6 +211,20 @@ export async function createOffer(formData: FormData) {
     }
     if (!planIds.length) return { success: false, error: 'Please select at least one applicable plan' }
 
+    // Guardrail: only active plans of this gym can be linked to a new offer
+    const { data: activePlans, error: planCheckErr } = await supabase
+        .from('membership_plans')
+        .select('id')
+        .eq('gym_id', gymId)
+        .eq('is_active', true)
+        .in('id', planIds)
+
+    if (planCheckErr) return { success: false, error: 'Could not verify selected plans. Please try again.' }
+    const activePlanIds = new Set((activePlans ?? []).map((p) => p.id))
+    if (activePlanIds.size !== planIds.length) {
+        return { success: false, error: 'One or more selected plans are inactive. Refresh and pick active plans.' }
+    }
+
     let startsAt: string | null = null
     let endsAt: string | null = null
     try {
@@ -198,49 +233,38 @@ export async function createOffer(formData: FormData) {
     } catch (err: unknown) {
         return { success: false, error: err instanceof Error ? err.message : 'Invalid date format' }
     }
-
     if (startsAt && endsAt && new Date(endsAt) < new Date(startsAt)) {
         return { success: false, error: 'End date cannot be earlier than start date' }
     }
 
     const inserted = await runOfferOperation<{ id: string }>(
         'create.insert',
-        ctx.gymId,
+        gymId,
         () =>
-            ctx.supabase
+            supabase
                 .from('offers')
-                .insert({
-                    gym_id: ctx.gymId,
-                    name,
-                    description: null,
-                    special_price: specialPrice,
-                    is_active: true,
-                    starts_at: startsAt,
-                    ends_at: endsAt,
-                })
+                .insert({ gym_id: gymId, name, description: null, special_price: specialPrice, is_active: true, starts_at: startsAt, ends_at: endsAt })
                 .select('id')
                 .single(),
         'Retry creating the offer once.',
         'Failed to create offer. Please reload the page and try again.'
     )
-
     if (!inserted.ok || !inserted.data) {
         return { success: false, error: inserted.ok ? USER_MSG_ACTION_TIMEOUT : inserted.error }
     }
 
     const mapped = await runOfferOperation(
         'create.mapPlans',
-        ctx.gymId,
+        gymId,
         () =>
-            ctx.supabase
+            supabase
                 .from('offer_plans')
-                .insert(planIds.map((plan_id) => ({ gym_id: ctx.gymId, offer_id: inserted.data!.id, plan_id }))),
+                .insert(planIds.map((plan_id) => ({ gym_id: gymId, offer_id: inserted.data!.id, plan_id }))),
         'Check if the offer appeared; reload and retry linking plans.',
         'Offer could not be linked to plans due to a delay. Please reload and try again.'
     )
-
     if (!mapped.ok) {
-        await ctx.supabase.from('offers').delete().eq('id', inserted.data.id).eq('gym_id', ctx.gymId)
+        await supabase.from('offers').delete().eq('id', inserted.data.id).eq('gym_id', gymId)
         return { success: false, error: mapped.error }
     }
 
@@ -249,11 +273,8 @@ export async function createOffer(formData: FormData) {
 }
 
 export async function toggleOfferStatus(offerId: string, currentStatus: boolean) {
-    const ctx = await requireGymContext(true)
+    const ctx = await requireOwnerOfferId(offerId)
     if ('error' in ctx) return { success: false, error: ctx.error }
-
-    const cleanId = String(offerId || '').trim()
-    if (!cleanId) return { success: false, error: 'Invalid offer ID' }
 
     const res = await runOfferOperation(
         'toggle',
@@ -262,33 +283,64 @@ export async function toggleOfferStatus(offerId: string, currentStatus: boolean)
             ctx.supabase
                 .from('offers')
                 .update({ is_active: !currentStatus, updated_at: `${getIstTodayIso()}T00:00:00.000Z` })
-                .eq('id', cleanId)
+                .eq('id', ctx.cleanId)
                 .eq('gym_id', ctx.gymId),
         'Reload the page to verify current offer status.',
         'Could not update offer status. Please reload and try again.'
     )
-
     if (!res.ok) return { success: false, error: res.error }
+
     revalidateOfferViews()
     return { success: true }
 }
 
 export async function deleteOffer(offerId: string) {
-    const ctx = await requireGymContext(true)
+    const ctx = await requireOwnerOfferId(offerId)
     if ('error' in ctx) return { success: false, error: ctx.error }
 
-    const cleanId = String(offerId || '').trim()
-    if (!cleanId) return { success: false, error: 'Invalid offer ID' }
+    const { data: offerRow, error: offerErr } = await ctx.supabase
+        .from('offers')
+        .select('id, is_active')
+        .eq('id', ctx.cleanId)
+        .eq('gym_id', ctx.gymId)
+        .maybeSingle<{ id: string; is_active: boolean }>()
+
+    if (offerErr) return { success: false, error: 'Could not verify offer status. Please try again.' }
+    if (!offerRow) return { success: false, error: 'Offer not found.' }
+    if (offerRow.is_active) {
+        return { success: false, error: 'Cannot delete an active offer. Please mark it as inactive first.' }
+    }
+
+    // Check directly by offer_id instead of plan_id
+    const { count, error: subErr } = await ctx.supabase
+        .from('subscriptions')
+        .select('id', { count: 'exact', head: true })
+        .eq('gym_id', ctx.gymId)
+        .eq('offer_id', ctx.cleanId)
+        .gte('end_date', getIstTodayIso())
+
+    if (subErr) {
+        console.error('[Offer Subscription Check Error]:', subErr.message)
+        return { success: false, error: 'Could not verify active subscriptions. Please try again.' }
+    }
+    if (count && count > 0) {
+        return {
+            success: false,
+            error: `Cannot delete offer: ${count} active subscription(s) are using this offer. Keep it inactive for now.`,
+        }
+    }
+
+    await ctx.supabase.from('offer_plans').delete().eq('offer_id', ctx.cleanId).eq('gym_id', ctx.gymId)
 
     const res = await runOfferOperation(
         'delete',
         ctx.gymId,
-        () => ctx.supabase.from('offers').delete().eq('id', cleanId).eq('gym_id', ctx.gymId),
+        () => ctx.supabase.from('offers').delete().eq('id', ctx.cleanId).eq('gym_id', ctx.gymId),
         'Reload the page to check if the offer still exists.',
         'Could not delete offer. Please reload and try again.'
     )
-
     if (!res.ok) return { success: false, error: res.error }
+
     revalidateOfferViews()
     return { success: true }
 }

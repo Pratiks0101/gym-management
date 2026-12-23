@@ -1,8 +1,5 @@
 import { Card, CardContent, CardHeader } from '@/components/ui/card'
-
-function Skeleton({ className = '' }: { className?: string }) {
-    return <div className={`animate-pulse rounded-md bg-muted/60 ${className}`} />
-}
+import { Skeleton } from '@/components/ui/skeleton'
 
 export default function PostersLoading() {
     return (

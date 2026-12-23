@@ -149,7 +149,7 @@ export default function RegisterMemberForm({ plans, offers = [] }: RegisterMembe
         const form = formRef.current
         if (!form) return
         if (pricingMode === 'offer' && !selectedPlanId) {
-            alert('Is offer ke saath koi plan linked nahi hai.')
+            alert('No plan is linked with this offer.')
             return
         }
 
@@ -284,7 +284,7 @@ export default function RegisterMemberForm({ plans, offers = [] }: RegisterMembe
                                 Included duration: <span className="font-semibold text-slate-800 dark:text-slate-200">{offerLinkedPlans[0].plan_name} ({offerLinkedPlans[0].duration_months} mo)</span>
                             </div>
                         ) : (
-                            <div className="text-xs text-amber-600 dark:text-amber-400 px-1">Is offer ke saath koi plan linked nahi hai.</div>
+                            <div className="text-xs text-amber-600 dark:text-amber-400 px-1">No plan is linked with this offer.</div>
                         )}
                     </div>
                 )}

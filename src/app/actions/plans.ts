@@ -224,11 +224,14 @@ export async function deleteMembershipPlan(planId: string) {
     const cleanPlanId = String(planId || '').trim()
     if (!cleanPlanId) return { success: false, error: 'Invalid plan ID' }
 
+    const todayIso = new Date().toISOString().slice(0, 10)
+
     const { count, error: countError } = await ctx.supabase
         .from('subscriptions')
         .select('id', { count: 'exact', head: true })
-        .eq('plan_id', cleanPlanId)
         .eq('gym_id', ctx.gymId)
+        .eq('plan_id', cleanPlanId)
+        .gte('end_date', todayIso)
 
     if (countError) {
         console.error('[Subscription Check Error]:', countError.message)
@@ -241,6 +244,13 @@ export async function deleteMembershipPlan(planId: string) {
             error: 'Cannot delete plan: Subscriptions exist under this plan. Please mark it as inactive instead.',
         }
     }
+
+    // Remove any offer_plans links if the DB does not cascade on delete
+    await ctx.supabase
+        .from('offer_plans')
+        .delete()
+        .eq('gym_id', ctx.gymId)
+        .eq('plan_id', cleanPlanId)
 
     const { error } = await ctx.supabase
         .from('membership_plans')

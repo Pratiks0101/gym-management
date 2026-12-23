@@ -147,7 +147,7 @@ export default function RenewMemberModal({ member, plans, offers = [], showText 
 
     const handleSubmit = async (e: FormEvent<HTMLFormElement>) => {
         e.preventDefault()
-        if (!effectivePlanId) return alert(pricingMode === 'offer' ? 'Is offer ke saath koi plan linked nahi hai.' : 'Koi active plan available nahi hai.')
+        if (!effectivePlanId) return alert(pricingMode === 'offer' ? 'No plan is linked with this offer.' : 'No active plan is available.')
 
         setLoading(true)
         const formData = new FormData()
@@ -259,7 +259,7 @@ export default function RenewMemberModal({ member, plans, offers = [], showText 
                                                 Included duration: <span className="font-semibold text-slate-800 dark:text-slate-200">{offerLinkedPlans[0].plan_name} ({offerLinkedPlans[0].duration_months} mo)</span>
                                             </div>
                                         ) : (
-                                            <div className="text-xs text-amber-600 dark:text-amber-400 px-1">Is offer ke saath koi plan linked nahi hai.</div>
+                                            <div className="text-xs text-amber-600 dark:text-amber-400 px-1">No plan is linked with this offer.</div>
                                         )}
                                     </div>
                                 )}

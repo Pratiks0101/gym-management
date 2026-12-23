@@ -33,15 +33,21 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
     const [endsAt, setEndsAt] = useState('')
     const [selectedPlanIds, setSelectedPlanIds] = useState<string[]>([])
 
+    // Only active plans should appear in "Applicable Plans" for new offers
+    const activePlans = useMemo(
+        () => plans.filter((plan) => plan.is_active !== false),
+        [plans]
+    )
+
     const parsedSpecialPrice = useMemo(() => {
         if (specialPrice.trim() === '') return null
         const n = Number(specialPrice)
         return Number.isFinite(n) && n >= 0 ? n : null
     }, [specialPrice])
 
-    // Suggests plans that comfortably fit the entered special price and flags large mismatches
+    // Suggests active plans that comfortably fit the entered special price and flags large mismatches
     const evaluatedPlans = useMemo(() => {
-        const list = plans.map((plan) => {
+        const list = activePlans.map((plan) => {
             const basePrice = Number(plan.price || 0)
             let status: 'suggested' | 'mismatch' | 'neutral' = 'neutral'
             let reason = `${plan.duration_months} mo • ₹${basePrice}`
@@ -60,12 +66,7 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
                 }
             }
 
-            return {
-                ...plan,
-                basePrice,
-                status,
-                reason,
-            }
+            return { ...plan, basePrice, status, reason }
         })
 
         return list.sort((a, b) => {
@@ -75,7 +76,7 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
             if (b.status === 'mismatch' && a.status !== 'mismatch') return -1
             return a.basePrice - b.basePrice
         })
-    }, [plans, parsedSpecialPrice])
+    }, [activePlans, parsedSpecialPrice])
 
     const suggestedPlanIds = useMemo(
         () => evaluatedPlans.filter((p) => p.status === 'suggested').map((p) => p.id),
@@ -108,7 +109,7 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
             return
         }
         if (selectedPlanIds.length === 0) {
-            setFeedbackError('Select at least one plan so the offer is never applied by mistake.')
+            setFeedbackError('Select at least one active plan so the offer is never applied by mistake.')
             return
         }
 
@@ -238,10 +239,7 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
 
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
-                                    <label
-                                        htmlFor="starts_at"
-                                        className="block text-xs font-medium mb-1 text-slate-700 dark:text-slate-300"
-                                    >
+                                    <label htmlFor="starts_at" className="block text-xs font-medium mb-1 text-slate-700 dark:text-slate-300">
                                         Start Date
                                     </label>
                                     <input
@@ -254,10 +252,7 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
                                     />
                                 </div>
                                 <div>
-                                    <label
-                                        htmlFor="ends_at"
-                                        className="block text-xs font-medium mb-1 text-slate-700 dark:text-slate-300"
-                                    >
+                                    <label htmlFor="ends_at" className="block text-xs font-medium mb-1 text-slate-700 dark:text-slate-300">
                                         End Date
                                     </label>
                                     <input
@@ -271,11 +266,8 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
                                 </div>
                             </div>
 
-                                                        <div>
-                                <label
-                                    htmlFor="special_price"
-                                    className="block text-sm font-medium mb-1.5 text-slate-700 dark:text-slate-300"
-                                >
+                            <div>
+                                <label htmlFor="special_price" className="block text-sm font-medium mb-1.5 text-slate-700 dark:text-slate-300">
                                     Special Price (₹) *
                                 </label>
                                 <input
@@ -310,9 +302,9 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
                                     )}
                                 </div>
 
-                                {plans.length === 0 ? (
+                                {activePlans.length === 0 ? (
                                     <p className="text-xs text-slate-500 dark:text-slate-400 p-2.5 rounded-lg border border-dashed border-slate-300 dark:border-slate-700">
-                                        Create a membership plan first.
+                                        No active membership plans available. Activate or create a plan first.
                                     </p>
                                 ) : (
                                     <div className="max-h-48 overflow-y-auto space-y-1.5 p-2 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800/50">
@@ -357,7 +349,7 @@ export function OffersManager({ offers, plans, isOwner }: OffersManagerProps) {
 
                             <button
                                 type="submit"
-                                disabled={creating || plans.length === 0}
+                                disabled={creating || activePlans.length === 0}
                                 className="w-full bg-slate-900 dark:bg-emerald-600 text-white font-medium py-2.5 rounded-lg text-sm hover:bg-slate-800 dark:hover:bg-emerald-500 transition-colors cursor-pointer disabled:opacity-50 flex items-center justify-center gap-2"
                             >
                                 {creating ? (
