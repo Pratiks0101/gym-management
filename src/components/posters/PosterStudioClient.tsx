@@ -156,7 +156,7 @@ export function PosterStudioClient({ defaults }: { defaults: GymDefaults }) {
     const isCustomFestival = templateId === 'festive-glow'
     const effectiveHeadline =
         isCustomFestival && customFestivalName.trim() && !copyTouched
-            ? `Happy ${customFestivalName.trim()}`
+            ? `${customFestivalName.trim()}`
             : headline
 
     const toggleOfferSelection = (offerId: string) => {
