@@ -47,7 +47,7 @@ function GymAvatar({ gymName, logoUrl }: { gymName: string; logoUrl?: string | n
                     width={32}
                     height={32}
                     onError={() => setLogoLoadfailed(true)}
-                    className="rounded-full object-cover"
+                    className="w-full h-full rounded-full object-cover"
                 />
             ) : (
                 <AvatarFallback className="bg-emerald-600 text-white font-bold text-xs">
