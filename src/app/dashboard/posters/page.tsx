@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/server'
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
 import { getOffers, type GymOffer } from '@/app/actions/offers'
 import { PosterStudioClient, type ActiveOfferOption } from '@/components/posters/PosterStudioClient'
+import { getIstTodayIso } from '@/lib/dates'
 
 type GymRecord = {
     name?: string | null
@@ -34,30 +35,24 @@ function toSafeHttpUrl(raw?: string | null): string | null {
     }
 }
 
-function parseOfferBoundary(raw: string | null, isEnd: boolean): number | null {
-    if (!raw) return null
-    const trimmed = raw.trim()
+function toIstDate(raw: string | null): string | null {
+    const trimmed = raw?.trim()
     if (!trimmed) return null
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return trimmed
 
-    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-        const suffix = isEnd ? 'T23:59:59.999+05:30' : 'T00:00:00.000+05:30'
-        const ts = new Date(`${trimmed}${suffix}`).getTime()
-        return Number.isNaN(ts) ? null : ts
-    }
-
-    const ts = new Date(trimmed).getTime()
-    return Number.isNaN(ts) ? null : ts
+    const parsed = new Date(trimmed)
+    return Number.isNaN(parsed.getTime()) ? null : getIstTodayIso(parsed)
 }
 
 function getActiveOffers(offers: GymOffer[]): ActiveOfferOption[] {
-    const now = Date.now()
+    const todayIso = getIstTodayIso()
     return offers
         .filter((offer) => {
             if (!offer.is_active) return false
-            const startsAt = parseOfferBoundary(offer.starts_at, false)
-            const endsAt = parseOfferBoundary(offer.ends_at, true)
-            if (startsAt !== null && startsAt > now) return false
-            if (endsAt !== null && endsAt < now) return false
+            const startDate = toIstDate(offer.starts_at)
+            const endDate = toIstDate(offer.ends_at)
+            if (startDate !== null && startDate > todayIso) return false
+            if (endDate !== null && endDate < todayIso) return false
             return true
         })
         .map((offer) => ({
@@ -160,8 +155,8 @@ export default async function PostersPage() {
     const activeOfferBadge = activeOffers.some((o) => o.hasPrice)
         ? 'SPECIAL OFFER'
         : activeOffers.length > 0
-          ? 'LIMITED OFFER'
-          : ''
+            ? 'LIMITED OFFER'
+            : ''
 
     const studioKey = `${gymName}|${phone}|${timings}|${instagram}|${logoUrl ?? ''}|${activeOffers.map((o) => o.id).join(',')}`
 
