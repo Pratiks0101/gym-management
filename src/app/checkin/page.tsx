@@ -1,5 +1,6 @@
 import { cookies } from "next/headers"
 import CheckInClient, { type RememberedMember } from "@/components/CheckInClient"
+import { getStaticCheckInMetadata, type StaticCheckInMetadata } from "@/app/actions/attendance"
 
 const COOKIE_PREFIX = 'gym_remembered_member_'
 
@@ -34,11 +35,12 @@ function parseRememberedMember(rawValue: string | undefined): RememberedMember |
 export default async function MobileCheckInPage({
     searchParams,
 }: {
-    searchParams: Promise<{ gym?: string; token?: string }>
+    searchParams: Promise<{ gym?: string; token?: string; mode?: string }>
 }) {
     const resolvedParams = await searchParams
     const gymId = resolvedParams.gym ?? null
     const token = resolvedParams.token ?? null
+    const isStaticMode = resolvedParams.mode === 'static'
 
     let initialRememberedMember: RememberedMember | null = null
     if (gymId) {
@@ -47,11 +49,24 @@ export default async function MobileCheckInPage({
         initialRememberedMember = parseRememberedMember(cookieVal)
     }
 
+    let staticMeta: StaticCheckInMetadata | null = null
+    if (isStaticMode) {
+        staticMeta = gymId && token
+            ? await getStaticCheckInMetadata(gymId, token)
+            : {
+                valid: false,
+                code: 'INVALID_TOKEN',
+                message: 'Invalid or missing QR code parameters. Please scan the QR code again.',
+            }
+    }
+
     return (
         <CheckInClient
-            key={gymId ?? ''}
+            key={`${gymId ?? ''}:${isStaticMode ? 'static' : 'dynamic'}`}
             gymId={gymId}
             token={token}
+            mode={isStaticMode ? 'static_gps' : 'dynamic_qr'}
+            staticMeta={staticMeta}
             initialRememberedMember={initialRememberedMember}
         />
     )

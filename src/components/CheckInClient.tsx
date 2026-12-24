@@ -1,9 +1,26 @@
 'use client'
 
 import { useState } from "react"
-import { processMemberCheckIn } from "@/app/actions/attendance"
+import {
+    processMemberCheckIn,
+    processStaticGpsCheckIn,
+    type StaticCheckInMetadata,
+} from "@/app/actions/attendance"
+import type { AttendanceMode } from "@/lib/attendance-mode"
 import { formatIsoToDDMMYYYY } from "@/lib/dates"
-import { CheckCircle2, XCircle, AlertTriangle, Loader2, Dumbbell, Phone, UserCheck, RotateCcw } from "lucide-react"
+import {
+    CheckCircle2,
+    XCircle,
+    AlertTriangle,
+    Loader2,
+    Dumbbell,
+    Phone,
+    UserCheck,
+    RotateCcw,
+    MapPin,
+    MapPinOff,
+    Navigation,
+} from "lucide-react"
 
 export type RememberedMember = {
     memberId: string
@@ -105,27 +122,105 @@ function writeRememberedMember(gymId: string | null, member: RememberedMember) {
     writeMemberToCookie(key, member)
 }
 
+function requestBrowserLocation(): Promise<
+    | { ok: true; latitude: number; longitude: number; accuracy: number }
+    | { ok: false; kind: 'location_denied' | 'location_timeout' | 'insecure_context'; message: string }
+> {
+    if (typeof window === 'undefined' || !navigator.geolocation) {
+        return Promise.resolve({
+            ok: false,
+            kind: 'location_timeout',
+            message: 'Your browser does not support GPS location checks. Please ask the front desk for manual check-in.',
+        })
+    }
+
+    if (!window.isSecureContext) {
+        return Promise.resolve({
+            ok: false,
+            kind: 'insecure_context',
+            message: 'Location verification requires a secure HTTPS connection.',
+        })
+    }
+
+    return new Promise((resolve) => {
+        navigator.geolocation.getCurrentPosition(
+            (pos) => {
+                resolve({
+                    ok: true,
+                    latitude: pos.coords.latitude,
+                    longitude: pos.coords.longitude,
+                    accuracy: pos.coords.accuracy,
+                })
+            },
+            (err) => {
+                if (err.code === err.PERMISSION_DENIED) {
+                    resolve({
+                        ok: false,
+                        kind: 'location_denied',
+                        message: 'Location permission is blocked. Enable Location for this browser to confirm you are inside the gym.',
+                    })
+                } else if (err.code === err.TIMEOUT) {
+                    resolve({
+                        ok: false,
+                        kind: 'location_timeout',
+                        message: 'Could not get a GPS fix in time. Step closer to the gym entrance or a window and retry.',
+                    })
+                } else {
+                    resolve({
+                        ok: false,
+                        kind: 'location_timeout',
+                        message: 'Location is currently unavailable. Turn on GPS / Precise Location and retry.',
+                    })
+                }
+            },
+            {
+                enableHighAccuracy: true,
+                timeout: 12000,
+                maximumAge: 0,
+            }
+        )
+    })
+}
+
 export default function CheckInClient({
     gymId,
     token,
+    mode = 'dynamic_qr',
+    staticMeta = null,
     initialRememberedMember,
 }: {
     gymId: string | null
     token: string | null
+    mode?: AttendanceMode
+    staticMeta?: StaticCheckInMetadata | null
     initialRememberedMember: RememberedMember | null
 }) {
+    const isStaticGps = mode === 'static_gps'
     const [rememberedMember, setRememberedMember] = useState<RememberedMember | null>(
         () => initialRememberedMember ?? readRememberedMember(gymId)
     )
     const [isSwitchingMember, setIsSwitchingMember] = useState(false)
 
     const [phone, setPhone] = useState('')
-    const [status, setStatus] = useState<'idle' | 'loading' | 'success' | 'already_checked_in' | 'expired' | 'error'>('idle')
+    const [status, setStatus] = useState<
+        | 'idle'
+        | 'locating'
+        | 'loading'
+        | 'success'
+        | 'already_checked_in'
+        | 'expired'
+        | 'location_denied'
+        | 'location_timeout'
+        | 'outside_radius'
+        | 'poor_accuracy'
+        | 'error'
+    >('idle')
     const [message, setMessage] = useState('')
     const [memberName, setMemberName] = useState('')
     const [expiredDateFormatted, setExpiredDateFormatted] = useState('')
 
     const useOneTapFlow = Boolean(rememberedMember && !isSwitchingMember)
+    const isBusy = status === 'locating' || status === 'loading'
 
     async function submitCheckIn(targetPhone: string) {
         const digitsOnly = targetPhone.replace(/\D/g, '')
@@ -143,16 +238,40 @@ export default function CheckInClient({
             return
         }
 
-        setStatus('loading')
-        setMessage('Verifying membership...')
         setExpiredDateFormatted('')
 
         try {
-            const res = await processMemberCheckIn({
-                gymId,
-                phone: cleanPhone,
-                token,
-            })
+            let res
+
+            if (isStaticGps) {
+                setStatus('locating')
+                setMessage('Checking your location inside the gym...')
+                const geo = await requestBrowserLocation()
+                if (!geo.ok) {
+                    setStatus(geo.kind === 'location_denied' ? 'location_denied' : geo.kind === 'location_timeout' ? 'location_timeout' : 'error')
+                    setMessage(geo.message)
+                    return
+                }
+
+                setStatus('loading')
+                setMessage('Verifying location and membership...')
+                res = await processStaticGpsCheckIn({
+                    gymId,
+                    token,
+                    phone: cleanPhone,
+                    latitude: geo.latitude,
+                    longitude: geo.longitude,
+                    accuracy: geo.accuracy,
+                })
+            } else {
+                setStatus('loading')
+                setMessage('Verifying membership...')
+                res = await processMemberCheckIn({
+                    gymId,
+                    phone: cleanPhone,
+                    token,
+                })
+            }
 
             const resolvedName = res.member?.full_name || rememberedMember?.fullName || 'Member'
             const resolvedPhone = res.member?.phone || cleanPhone
@@ -195,6 +314,14 @@ export default function CheckInClient({
                 setStatus('already_checked_in')
                 setMessage(res.message || 'Already checked in today!')
                 setMemberName(resolvedName)
+            } else if (res.code === 'OUTSIDE_RADIUS') {
+                setStatus('outside_radius')
+                setMessage(res.message || 'You appear to be outside the gym check-in area.')
+                setMemberName('')
+            } else if (res.code === 'POOR_ACCURACY') {
+                setStatus('poor_accuracy')
+                setMessage(res.message || 'GPS accuracy is too low. Enable Precise Location and retry.')
+                setMemberName('')
             } else {
                 setStatus('error')
                 setMessage(res.message || 'Check-in failed!')
@@ -224,7 +351,32 @@ export default function CheckInClient({
                 <div className="bg-slate-900 border border-slate-800 p-6 rounded-2xl max-w-sm">
                     <XCircle className="w-12 h-12 text-rose-500 mx-auto mb-3" />
                     <h2 className="text-lg font-bold">Invalid QR Code</h2>
-                    <p className="text-xs text-slate-400 mt-2">Please scan the active live QR code from the gym screen again.</p>
+                    <p className="text-xs text-slate-400 mt-2">
+                        {isStaticGps
+                            ? 'Please scan the active QR standee at the gym again.'
+                            : 'Please scan the active live QR code from the gym screen again.'}
+                    </p>
+                </div>
+            </div>
+        )
+    }
+
+    if (isStaticGps && staticMeta && !staticMeta.valid) {
+        return (
+            <div className="min-h-screen bg-slate-950 text-white flex items-center justify-center p-6 text-center font-sans">
+                <div className="bg-slate-900 border border-slate-800 p-6 rounded-3xl max-w-sm space-y-3">
+                    <div className="p-3 bg-amber-500/15 text-amber-400 rounded-full w-fit mx-auto border border-amber-500/30">
+                        <AlertTriangle className="w-10 h-10" />
+                    </div>
+                    <h2 className="text-lg font-bold">
+                        {staticMeta.code === 'MODE_DISABLED' ? 'QR Standee Paused' : 'QR Standee Inactive'}
+                    </h2>
+                    {staticMeta.gymName && (
+                        <p className="text-xs font-semibold text-slate-300">{staticMeta.gymName}</p>
+                    )}
+                    <p className="text-xs text-slate-400">
+                        {staticMeta.message || 'Please scan the latest QR code at the gym or ask the front desk.'}
+                    </p>
                 </div>
             </div>
         )
@@ -233,18 +385,36 @@ export default function CheckInClient({
     return (
         <div className="min-h-screen bg-slate-950 text-white flex flex-col items-center justify-center p-6 text-center font-sans">
             <div className="w-full max-w-sm bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl flex flex-col items-center">
-                <div className="p-3 bg-indigo-600/20 text-indigo-400 rounded-2xl mb-4 border border-indigo-500/30">
-                    <Dumbbell className="w-8 h-8" />
-                </div>
+                {isStaticGps && staticMeta?.gymLogoUrl ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                        src={staticMeta.gymLogoUrl}
+                        alt={staticMeta.gymName || 'Gym'}
+                        className="w-14 h-14 rounded-2xl object-cover border border-slate-700 mb-4"
+                    />
+                ) : (
+                    <div className="p-3 bg-indigo-600/20 text-indigo-400 rounded-2xl mb-4 border border-indigo-500/30">
+                        <Dumbbell className="w-8 h-8" />
+                    </div>
+                )}
 
-                <h1 className="text-xl font-bold tracking-tight text-white mb-1">Gym Express Check-in</h1>
-                <p className="text-xs text-slate-400 mb-6">
+                <h1 className="text-xl font-bold tracking-tight text-white mb-1">
+                    {isStaticGps && staticMeta?.gymName ? staticMeta.gymName : 'Gym Express Check-in'}
+                </h1>
+                <p className="text-xs text-slate-400 mb-4">
                     {useOneTapFlow
                         ? 'Confirm your check-in with one tap'
                         : 'Enter your registered mobile number to log attendance'}
                 </p>
 
-                {(status === 'idle' || status === 'loading') && (
+                {isStaticGps && (
+                    <div className="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-300 bg-emerald-950/60 border border-emerald-800/70 px-3 py-1 rounded-full mb-5">
+                        <MapPin className="w-3.5 h-3.5 shrink-0" />
+                        <span>Location check required inside the gym</span>
+                    </div>
+                )}
+
+                {(status === 'idle' || status === 'locating' || status === 'loading') && (
                     useOneTapFlow && rememberedMember ? (
                         <div className="w-full flex flex-col gap-4">
                             <div className="w-full bg-slate-950 border border-slate-800 rounded-2xl p-4 text-left flex items-center justify-between">
@@ -266,23 +436,28 @@ export default function CheckInClient({
 
                             <button
                                 type="button"
-                                disabled={status === 'loading'}
+                                disabled={isBusy}
                                 onClick={handleOneTapConfirm}
                                 className="w-full bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-medium py-3 rounded-2xl text-sm transition-all disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 cursor-pointer"
                             >
-                                {status === 'loading' ? (
+                                {status === 'locating' ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        <span>Checking location...</span>
+                                    </>
+                                ) : status === 'loading' ? (
                                     <>
                                         <Loader2 className="w-4 h-4 animate-spin" />
                                         <span>Verifying...</span>
                                     </>
                                 ) : (
-                                    <span>Confirm Check-in</span>
+                                    <span>{isStaticGps ? 'Verify Location & Check In' : 'Confirm Check-in'}</span>
                                 )}
                             </button>
 
                             <button
                                 type="button"
-                                disabled={status === 'loading'}
+                                disabled={isBusy}
                                 onClick={() => {
                                     setPhone('')
                                     setIsSwitchingMember(true)
@@ -307,30 +482,35 @@ export default function CheckInClient({
                                         const val = e.target.value.replace(/\D/g, '')
                                         if (val.length <= 10) setPhone(val)
                                     }}
-                                    disabled={status === 'loading'}
+                                    disabled={isBusy}
                                     className="w-full bg-slate-950 border border-slate-800 focus:border-indigo-500 rounded-2xl py-3 pl-11 pr-4 text-sm text-white placeholder:text-slate-600 outline-none transition-all"
                                 />
                             </div>
 
                             <button
                                 type="submit"
-                                disabled={status === 'loading' || phone.length !== 10}
+                                disabled={isBusy || phone.length !== 10}
                                 className="w-full bg-indigo-600 hover:bg-indigo-500 active:scale-95 text-white font-medium py-3 rounded-2xl text-sm transition-all disabled:opacity-30 disabled:cursor-not-allowed flex items-center justify-center gap-2 shadow-lg shadow-indigo-600/20 cursor-pointer"
                             >
-                                {status === 'loading' ? (
+                                {status === 'locating' ? (
+                                    <>
+                                        <Loader2 className="w-4 h-4 animate-spin" />
+                                        <span>Checking location...</span>
+                                    </>
+                                ) : status === 'loading' ? (
                                     <>
                                         <Loader2 className="w-4 h-4 animate-spin" />
                                         <span>Verifying...</span>
                                     </>
                                 ) : (
-                                    <span>Mark Attendance</span>
+                                    <span>{isStaticGps ? 'Verify Location & Check In' : 'Mark Attendance'}</span>
                                 )}
                             </button>
 
                             {rememberedMember && isSwitchingMember && (
                                 <button
                                     type="button"
-                                    disabled={status === 'loading'}
+                                    disabled={isBusy}
                                     onClick={() => {
                                         setIsSwitchingMember(false)
                                         setPhone('')
@@ -343,6 +523,66 @@ export default function CheckInClient({
                             )}
                         </form>
                     )
+                )}
+
+                {status === 'location_denied' && (
+                    <div className="flex flex-col items-center my-4 animate-in zoom-in-95 duration-300 w-full space-y-3">
+                        <div className="p-3 bg-amber-500/20 text-amber-400 rounded-full border border-amber-500/30">
+                            <MapPinOff className="w-10 h-10" />
+                        </div>
+                        <h2 className="text-lg font-bold text-amber-400">Location Permission Needed</h2>
+                        <p className="text-xs text-slate-300 bg-slate-800 px-4 py-2.5 rounded-xl border border-slate-700 w-full">
+                            {message}
+                        </p>
+                        <div className="text-[11px] text-slate-400 text-left bg-slate-950/70 border border-slate-800 rounded-xl p-3 w-full space-y-1.5">
+                            <p><strong className="text-slate-200">iPhone (Safari):</strong> Settings → Privacy → Location Services → Safari Websites → Allow</p>
+                            <p><strong className="text-slate-200">Android (Chrome):</strong> Tap the lock/tune icon in address bar → Permissions → Location → Allow</p>
+                        </div>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setStatus('idle')
+                                setMessage('')
+                            }}
+                            className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2.5 rounded-2xl text-xs transition-all cursor-pointer"
+                        >
+                            Try Again
+                        </button>
+                        <p className="text-[11px] text-slate-500">
+                            Still blocked? Ask the front desk for manual check-in.
+                        </p>
+                    </div>
+                )}
+
+                {(status === 'location_timeout' || status === 'poor_accuracy' || status === 'outside_radius') && (
+                    <div className="flex flex-col items-center my-4 animate-in zoom-in-95 duration-300 w-full space-y-3">
+                        <div className="p-3 bg-amber-500/20 text-amber-400 rounded-full border border-amber-500/30">
+                            <Navigation className="w-10 h-10" />
+                        </div>
+                        <h2 className="text-lg font-bold text-amber-400">
+                            {status === 'outside_radius'
+                                ? 'Outside Gym Area'
+                                : status === 'poor_accuracy'
+                                  ? 'Weak GPS Signal'
+                                  : 'Location Unavailable'}
+                        </h2>
+                        <p className="text-xs text-slate-300 bg-slate-800 px-4 py-2.5 rounded-xl border border-slate-700 w-full">
+                            {message}
+                        </p>
+                        <button
+                            type="button"
+                            onClick={() => {
+                                setStatus('idle')
+                                setMessage('')
+                            }}
+                            className="w-full bg-indigo-600 hover:bg-indigo-500 text-white font-medium py-2.5 rounded-2xl text-xs transition-all cursor-pointer"
+                        >
+                            Retry Location Check
+                        </button>
+                        <p className="text-[11px] text-slate-500">
+                            Need help? Ask the front desk for manual check-in.
+                        </p>
+                    </div>
                 )}
 
                 {status === 'success' && (

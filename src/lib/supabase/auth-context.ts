@@ -1,6 +1,7 @@
 import { cache } from 'react';
 import { createClient } from '@/lib/supabase/server';
 import { measureAsync } from '@/lib/performance';
+import type { AttendanceMode } from '@/lib/attendance-mode';
 
 export type GymUserRole = 'owner' | 'trainer';
 export type AuthContextStatus =
@@ -17,6 +18,7 @@ export interface GymContextData {
     logo_url: string | null;
     banner_url: string | null;
     is_onboarded: boolean | null;
+    attendance_mode?: AttendanceMode | null;
 }
 
 const NULL_CONTEXT = {
@@ -101,7 +103,7 @@ export const getAuthGymContext = cache(async () => {
                             .maybeSingle(),
                         supabase
                             .from('gyms')
-                            .select('id, name, phone, logo_url, banner_url, is_onboarded')
+                            .select('id, name, phone, logo_url, banner_url, is_onboarded, attendance_mode')
                             .eq('owner_id', sub)
                             .limit(1)
                             .maybeSingle(),
@@ -179,7 +181,7 @@ export const getAuthGymContext = cache(async () => {
                                 const { data, error } = await withTimeout(
                                     supabase
                                         .from('gyms')
-                                        .select('id, name, phone, logo_url, banner_url, is_onboarded')
+                                        .select('id, name, phone, logo_url, banner_url, is_onboarded, attendance_mode')
                                         .eq('id', staffMember.gym_id!)
                                         .limit(1)
                                         .maybeSingle(),

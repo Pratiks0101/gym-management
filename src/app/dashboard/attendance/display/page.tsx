@@ -1,5 +1,6 @@
 import { requireDashboardAuth } from "@/lib/supabase/require-dashboard-auth"
 import { createAdminClient } from "@/lib/supabase/admin"
+import { normalizeAttendanceMode } from "@/lib/attendance-mode"
 import { DeskDisplayClient } from "@/components/DeskDisplayClient"
 
 function createSessionValues() {
@@ -16,7 +17,8 @@ export default async function DeskDisplayPage() {
 
     if (!auth.ok) return auth.fallback
 
-    const { gym } = auth.ctx
+    const { gym, role } = auth.ctx
+    const showStaticModeNotice = normalizeAttendanceMode(gym.attendance_mode) === 'static_gps'
 
     const adminSupabase = createAdminClient()
     const { timestamp, randomSalt } = createSessionValues()
@@ -33,5 +35,12 @@ export default async function DeskDisplayPage() {
         console.error('[DeskDisplayPage qr_sessions insert error]:', error.message)
     }
 
-    return <DeskDisplayClient gymId={gym.id} initialToken={initialToken} />
+    return (
+        <DeskDisplayClient
+            gymId={gym.id}
+            initialToken={initialToken}
+            showStaticModeNotice={showStaticModeNotice}
+            isOwner={role === 'owner'}
+        />
+    )
 }

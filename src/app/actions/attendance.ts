@@ -3,6 +3,11 @@
 import { createAdminClient } from "@/lib/supabase/admin"
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
 import { getIstTodayIso, addDaysToIso } from '@/lib/dates'
+import {
+    isValidLatitude,
+    isValidLongitude,
+    MAX_GPS_ACCURACY_METERS,
+} from '@/lib/attendance-mode'
 import { revalidatePath } from "next/cache"
 import { cookies } from "next/headers"
 
@@ -11,11 +16,23 @@ export type CheckInRpcResult = {
     code?: string
     message: string
     expiredOn?: string
+    distanceMeters?: number
+    radiusMeters?: number
+    accuracyMeters?: number
+    maxAccuracyMeters?: number
     member?: {
         id: string
         full_name: string
         phone: string
     }
+}
+
+export type StaticCheckInMetadata = {
+    valid: boolean
+    code: 'OK' | 'INVALID_TOKEN' | 'MODE_DISABLED' | 'LOCATION_NOT_CONFIGURED'
+    message?: string
+    gymName?: string
+    gymLogoUrl?: string | null
 }
 
 const MEMBER_COOKIE_PREFIX = 'gym_remembered_member_'
@@ -143,6 +160,187 @@ export async function processMemberCheckIn({ gymId, phone, token }: {
     return result
 }
 
+// 2b. Verify Static QR metadata without exposing gym coordinates or secret token
+export async function getStaticCheckInMetadata(
+    gymId: string,
+    token: string
+): Promise<StaticCheckInMetadata> {
+    if (!gymId || !token) {
+        return {
+            valid: false,
+            code: 'INVALID_TOKEN',
+            message: 'Invalid or missing QR code parameters. Please scan the QR code again.',
+        }
+    }
+
+    const supabase = createAdminClient()
+    const { data: gym, error } = await supabase
+        .from('gyms')
+        .select('name, logo_url, attendance_mode, latitude, longitude, static_qr_token')
+        .eq('id', gymId)
+        .maybeSingle()
+
+    if (error || !gym) {
+        return {
+            valid: false,
+            code: 'INVALID_TOKEN',
+            message: 'This QR code is not valid. Please scan the latest QR at the gym.',
+        }
+    }
+
+    if (gym.attendance_mode !== 'static_gps') {
+        return {
+            valid: false,
+            code: 'MODE_DISABLED',
+            message: 'This gym is currently using the live rotating QR screen at the front desk.',
+            gymName: gym.name ?? undefined,
+            gymLogoUrl: gym.logo_url ?? null,
+        }
+    }
+
+    if (!gym.static_qr_token || gym.static_qr_token !== token) {
+        return {
+            valid: false,
+            code: 'INVALID_TOKEN',
+            message: 'This QR code has been replaced. Please scan the latest QR at the gym.',
+            gymName: gym.name ?? undefined,
+            gymLogoUrl: gym.logo_url ?? null,
+        }
+    }
+
+    if (gym.latitude === null || gym.longitude === null) {
+        return {
+            valid: false,
+            code: 'LOCATION_NOT_CONFIGURED',
+            message: 'Gym GPS location is not configured yet. Please check in at the front desk.',
+            gymName: gym.name ?? undefined,
+            gymLogoUrl: gym.logo_url ?? null,
+        }
+    }
+
+    return {
+        valid: true,
+        code: 'OK',
+        gymName: gym.name ?? 'Gym',
+        gymLogoUrl: gym.logo_url ?? null,
+    }
+}
+
+// 2c. Process Static QR + GPS Lock Check-In (Single-hop Postgres RPC with strict Haversine)
+export async function processStaticGpsCheckIn({
+    gymId,
+    token,
+    phone,
+    latitude,
+    longitude,
+    accuracy,
+}: {
+    gymId: string
+    token?: string
+    phone?: string
+    latitude: number
+    longitude: number
+    accuracy: number
+}): Promise<CheckInRpcResult> {
+    const t0 = performance.now()
+    const supabase = createAdminClient()
+
+    const digitsOnly = phone ? phone.trim().replace(/\D/g, '') : ''
+    const sanitizedPhone = digitsOnly.length > 10 ? digitsOnly.slice(-10) : digitsOnly
+
+    if (!token || !gymId) {
+        return { success: false, code: 'INVALID_TOKEN', message: 'Invalid request parameters.' }
+    }
+
+    if (!isValidLatitude(latitude) || !isValidLongitude(longitude) || !Number.isFinite(accuracy) || accuracy < 0) {
+        return {
+            success: false,
+            code: 'LOCATION_INVALID',
+            message: 'Invalid GPS coordinates received. Please enable location and retry.',
+        }
+    }
+
+    if (accuracy > MAX_GPS_ACCURACY_METERS) {
+        return {
+            success: false,
+            code: 'POOR_ACCURACY',
+            accuracyMeters: Math.round(accuracy),
+            maxAccuracyMeters: MAX_GPS_ACCURACY_METERS,
+            message: `GPS accuracy is too low (±${Math.round(accuracy)}m). Enable Precise Location, move near the entrance, and retry.`,
+        }
+    }
+
+    if (!sanitizedPhone || sanitizedPhone.length !== 10) {
+        return { success: false, code: 'INVALID_PHONE', message: 'Please enter a valid 10-digit mobile number.' }
+    }
+
+    const todayStr = getIstTodayIso()
+
+    const tRpcStart = performance.now()
+    const { data, error } = await supabase.rpc('process_static_gps_checkin', {
+        p_gym_id: gymId,
+        p_phone: sanitizedPhone,
+        p_token: token,
+        p_today_str: todayStr,
+        p_latitude: latitude,
+        p_longitude: longitude,
+        p_accuracy: accuracy,
+        p_max_accuracy_meters: MAX_GPS_ACCURACY_METERS,
+    })
+    const tRpcMs = Math.round(performance.now() - tRpcStart)
+
+    if (error || !data) {
+        console.error('[Static GPS RPC Error]:', error)
+        return { success: false, message: 'Failed to verify check-in. Please try again.' }
+    }
+
+    const result = data as CheckInRpcResult
+
+    const isExpired =
+        result.code === 'MEMBERSHIP_EXPIRED' ||
+        Boolean(result.message?.toLowerCase().includes('membership expired'))
+
+    const isAlreadyCheckedIn =
+        result.code === 'ALREADY_CHECKED_IN' ||
+        Boolean(result.message?.toLowerCase().includes('already checked in'))
+
+    if (result.success || isAlreadyCheckedIn || isExpired) {
+        try {
+            const cookieStore = await cookies()
+            const payload = JSON.stringify({
+                memberId: result.member?.id || '',
+                fullName: result.member?.full_name || 'Member',
+                phone: result.member?.phone || sanitizedPhone,
+            })
+            cookieStore.set(`${MEMBER_COOKIE_PREFIX}${gymId}`, payload, {
+                maxAge: MEMBER_COOKIE_MAX_AGE,
+                path: '/',
+                sameSite: 'lax',
+                secure: process.env.NODE_ENV === 'production',
+                httpOnly: false,
+            })
+        } catch (cookieErr) {
+            console.error('[Static GPS Check-in Cookie Set Warning]:', cookieErr)
+        }
+    }
+
+    let tRevalidateMs = 0
+    if (result.success) {
+        const tRevalidateStart = performance.now()
+        revalidatePath('/dashboard')
+        revalidatePath('/dashboard/attendance')
+        tRevalidateMs = Math.round(performance.now() - tRevalidateStart)
+    }
+
+    console.log('[Static GPS check-in Timing ms]', {
+        rpcCall: tRpcMs,
+        revalidatePath: tRevalidateMs,
+        totalServerAction: Math.round(performance.now() - t0),
+    })
+
+    return result
+}
+
 export async function processManualCheckIn({ gymId, memberId }: { gymId: string; memberId: string }) {
     if (!gymId || !memberId) {
         return { success: false, message: 'Invalid Gym or Member selection.' }
@@ -197,7 +395,8 @@ export async function processManualCheckIn({ gymId, memberId }: { gymId: string;
         .insert({
             gym_id: gymId,
             member_id: memberId,
-            check_in_time: new Date().toISOString()
+            check_in_time: new Date().toISOString(),
+            checkin_method: 'manual',
         })
 
     if (insertErr) {

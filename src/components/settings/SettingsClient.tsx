@@ -3,18 +3,23 @@
 import Link from 'next/link'
 import { Receipt, Users, ArrowRight } from 'lucide-react'
 import { GymProfileCard, type GymProfileData } from './GymProfileCard'
+import { AttendanceModeCard } from './AttendanceModeCard'
 import { AccountSecurityCard } from './AccountSecurityCard'
+import type { GymAttendanceConfig } from '@/lib/attendance-mode'
 
 export function SettingsClient({
     gym,
     userEmail,
+    attendanceConfig,
 }: {
     gym: GymProfileData
     userEmail: string
+    attendanceConfig: GymAttendanceConfig
 }) {
     return (
         <div className="space-y-6">
             <GymProfileCard gym={gym} />
+            <AttendanceModeCard initialConfig={attendanceConfig} />
             <AccountSecurityCard currentEmail={userEmail} />
 
             {/* Dedicated Modules Shortcut Cards */}

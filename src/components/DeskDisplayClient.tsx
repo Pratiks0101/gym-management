@@ -1,19 +1,27 @@
 'use client'
 
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore } from "react"
+import Link from "next/link"
 import { generateDeskToken } from "@/app/actions/attendance"
 import { createClient } from "@/lib/supabase/client"
 import { QRCodeSVG } from 'qrcode.react'
-import { QrCode, CheckCircle2, ShieldCheck, RefreshCw, Camera } from "lucide-react"
+import { QrCode, CheckCircle2, ShieldCheck, RefreshCw, Camera, MapPin } from "lucide-react"
 
 type Props = {
     gymId: string
     initialToken: string
+    showStaticModeNotice?: boolean
+    isOwner?: boolean
 }
 
 const subscribeToOrigin = () => () => {}
 
-export function DeskDisplayClient({ gymId, initialToken }: Props) {
+export function DeskDisplayClient({
+    gymId,
+    initialToken,
+    showStaticModeNotice = false,
+    isOwner = false,
+}: Props) {
     const [token, setToken] = useState<string | null>(initialToken)
     const [timeLeft, setTimeLeft] = useState(10)
     const originUrl = useSyncExternalStore(subscribeToOrigin, () => window.location.origin, () => '')
@@ -138,6 +146,26 @@ export function DeskDisplayClient({ gymId, initialToken }: Props) {
                     <span>Live Kiosk</span>
                 </div>
             </div>
+
+            {showStaticModeNotice && (
+                <div className="mt-3 w-full max-w-sm sm:max-w-md rounded-xl border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/50 px-3.5 py-2.5 text-left flex items-start gap-2 text-[11px] text-amber-900 dark:text-amber-200">
+                    <MapPin className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                    <div>
+                        <span>Your gym is currently set to <strong>Static QR + GPS Lock</strong> mode. </span>
+                        <Link href="/dashboard/attendance/standee" className="underline font-semibold hover:opacity-80">
+                            Open Standee
+                        </Link>
+                        {isOwner && (
+                            <>
+                                {' • '}
+                                <Link href="/dashboard/settings" className="underline font-semibold hover:opacity-80">
+                                    Settings
+                                </Link>
+                            </>
+                        )}
+                    </div>
+                </div>
+            )}
 
             <div className="mt-4 flex flex-col items-center justify-center w-full max-w-xs sm:max-w-sm space-y-4 sm:space-y-5">
                 <div className="w-full bg-white dark:bg-slate-900 border border-slate-300 dark:border-slate-700 rounded-2xl px-3.5 py-2.5 text-center shadow-sm">

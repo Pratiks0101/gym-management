@@ -3,12 +3,14 @@
 import { useState, useMemo, type ComponentProps } from "react"
 import { processManualCheckIn } from "@/app/actions/attendance"
 import { RecentCheckIn } from "@/components/dashboard/RecentCheckIn"
+import type { AttendanceMode } from "@/lib/attendance-mode"
 import { 
     QrCode,
     Search,
     AlertCircle,
     CheckCircle2,
     Monitor,
+    Printer,
     X
 } from "lucide-react"
 import Link from "next/link"
@@ -24,12 +26,19 @@ type RecentLogItem = NonNullable<ComponentProps<typeof RecentCheckIn>["initialLo
 
 type Props = {
     gymId: string
+    attendanceMode?: AttendanceMode
     initialMembers: MemberItem[]
     initialCheckedIn: string[]
     initialLogs: RecentLogItem[]
 }
 
-export function AttendanceClientView({ gymId, initialMembers, initialCheckedIn, initialLogs }: Props) {
+export function AttendanceClientView({
+    gymId,
+    attendanceMode = 'dynamic_qr',
+    initialMembers,
+    initialCheckedIn,
+    initialLogs,
+}: Props) {
     const [searchQuery, setSearchQuery] = useState('')
     const [todayCheckedInIds, setTodayCheckedInIds] = useState<Set<string>>(new Set(initialCheckedIn))
     const [logs, setLogs] = useState<RecentLogItem[]>(initialLogs)
@@ -67,6 +76,7 @@ export function AttendanceClientView({ gymId, initialMembers, initialCheckedIn, 
             const optimisticLog: RecentLogItem = {
                 id: `manual-${member.id}`,
                 check_in_time: new Date().toISOString(),
+                checkin_method: 'manual',
                 members: {
                     full_name: member.full_name,
                     phone: member.phone,
@@ -97,13 +107,31 @@ export function AttendanceClientView({ gymId, initialMembers, initialCheckedIn, 
                     <p className="text-xs text-slate-500 mt-1">Live check-ins and front-desk manual search</p>
                 </div>
                 
-                <Link
-                    href="/dashboard/attendance/display"
-                    target="_blank"
-                    className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition cursor-pointer"
-                >
-                    <Monitor className="w-4 h-4" /> Launch Desk QR Screen
-                </Link>
+                {attendanceMode === 'static_gps' ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                            href="/dashboard/attendance/standee"
+                            className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition cursor-pointer"
+                        >
+                            <Printer className="w-4 h-4" /> Static QR Code
+                        </Link>
+                        <Link
+                            href="/dashboard/attendance/display"
+                            target="_blank"
+                            className="flex items-center gap-2 border border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-semibold px-3 py-2.5 rounded-xl transition cursor-pointer"
+                        >
+                            <Monitor className="w-4 h-4" /> Live Screen
+                        </Link>
+                    </div>
+                ) : (
+                    <Link
+                        href="/dashboard/attendance/display"
+                        target="_blank"
+                        className="flex items-center gap-2 bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-semibold px-4 py-2.5 rounded-xl transition cursor-pointer"
+                    >
+                        <Monitor className="w-4 h-4" /> Launch Desk QR Screen
+                    </Link>
+                )}
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
