@@ -2,7 +2,7 @@ import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { measureAsync } from "@/lib/performance";
 
-const AUTH_GET_USER_TIMEOUT_MS = 4000;
+const AUTH_GET_CLAIMS_TIMEOUT_MS = 4000;
 
 async function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string): Promise<T> {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -41,7 +41,7 @@ export async function proxy(request: NextRequest) {
                 getAll() {
                     return request.cookies.getAll();
                 },
-                setAll(cookiesToSet) {
+                setAll(cookiesToSet, headers) {
                     cookiesToSet.forEach(({ name, value }) =>
                         request.cookies.set(name, value)
                     );
@@ -51,6 +51,9 @@ export async function proxy(request: NextRequest) {
                     cookiesToSet.forEach(({ name, value, options }) =>
                         supabaseResponse.cookies.set(name, value, options)
                     );
+                    Object.entries(headers).forEach(([key, value]) =>
+                        supabaseResponse.headers.set(key, value)
+                    );
                 },
             },
         }
@@ -58,8 +61,8 @@ export async function proxy(request: NextRequest) {
 
     // Refresh session on page navigations (GET/HEAD) with a 4s stall guard
     try {
-        await measureAsync("proxy.getUser", () =>
-            withTimeout(supabase.auth.getUser(), AUTH_GET_USER_TIMEOUT_MS, "getUser")
+        await measureAsync("proxy.getClaims", () =>
+            withTimeout(supabase.auth.getClaims(), AUTH_GET_CLAIMS_TIMEOUT_MS, "getClaims")
         );
     } catch (err) {
         const reason = err instanceof Error ? err.message : String(err);

@@ -47,17 +47,17 @@ export const getAuthGymContext = cache(async () => {
     return measureAsync('getAuthGymContext', async () => {
         const supabase = await measureAsync('auth-context.createClient', () => createClient());
 
-        let user = null;
-        let authError: unknown = null;
-
+        let sub: string | null = null;
         try {
-            const authRes = await measureAsync('auth-context.getUser', () =>
-                withTimeout(supabase.auth.getUser(), CONTEXT_QUERY_TIMEOUT_MS, 'getUser')
+            const claimsRes = await measureAsync('auth-context.getClaims', () =>
+                withTimeout(supabase.auth.getClaims(), CONTEXT_QUERY_TIMEOUT_MS, 'getClaims')
             );
-            user = authRes.data.user;
-            authError = authRes.error;
+            const rawSub = claimsRes.data?.claims?.sub;
+            if (!claimsRes.error && typeof rawSub === 'string' && rawSub.length > 0) {
+                sub = rawSub;
+            }
         } catch (err) {
-            console.warn('[auth-context.getUser timeout/error]:', err);
+            console.warn('[auth-context.getClaims timeout/error]:', err);
             return {
                 supabase,
                 user: null,
@@ -66,7 +66,7 @@ export const getAuthGymContext = cache(async () => {
             };
         }
 
-        if (authError || !user) {
+        if (!sub) {
             return {
                 supabase,
                 user: null,
@@ -75,39 +75,85 @@ export const getAuthGymContext = cache(async () => {
             };
         }
 
-        let staffMember: { id: string; gym_id: string | null; role: string | null; full_name: string | null } | null = null;
-        let staffError: unknown = null;
-        let ownedGym: GymContextData | null = null;
-        let ownedGymError: unknown = null;
-
-        try {
-            const [staffRes, ownedGymRes] = await measureAsync('auth-context.staffAndOwnedGym', () =>
+        const [authOutcome, contextOutcome] = await Promise.all([
+            measureAsync('auth-context.getUser', () =>
+                withTimeout(supabase.auth.getUser(), CONTEXT_QUERY_TIMEOUT_MS, 'getUser')
+            ).then(
+                (authRes) => ({
+                    timedOut: false as const,
+                    user: authRes.data.user,
+                    error: authRes.error,
+                }),
+                (err) => {
+                    console.warn('[auth-context.getUser timeout/error]:', err);
+                    return { timedOut: true as const, user: null, error: null };
+                }
+            ),
+            measureAsync('auth-context.staffAndOwnedGym', () =>
                 withTimeout(
                     Promise.all([
                         supabase
                             .from('staff')
                             .select('id, gym_id, role, full_name')
-                            .eq('user_id', user.id)
+                            .eq('user_id', sub)
                             .eq('is_active', true)
                             .limit(1)
                             .maybeSingle(),
                         supabase
                             .from('gyms')
                             .select('id, name, phone, logo_url, banner_url, is_onboarded')
-                            .eq('owner_id', user.id)
+                            .eq('owner_id', sub)
                             .limit(1)
                             .maybeSingle(),
                     ]),
                     CONTEXT_QUERY_TIMEOUT_MS,
                     'staffAndOwnedGym'
                 )
-            );
-            staffMember = staffRes.data;
-            staffError = staffRes.error;
-            ownedGym = ownedGymRes.data;
-            ownedGymError = ownedGymRes.error;
-        } catch (err) {
-            console.warn('[auth-context.staffAndOwnedGym timeout/error]:', err);
+            ).then(
+                ([staffRes, ownedGymRes]) => ({
+                    timedOut: false as const,
+                    staffMember: staffRes.data,
+                    staffError: staffRes.error,
+                    ownedGym: ownedGymRes.data,
+                    ownedGymError: ownedGymRes.error,
+                }),
+                (err) => {
+                    console.warn('[auth-context.staffAndOwnedGym timeout/error]:', err);
+                    return {
+                        timedOut: true as const,
+                        staffMember: null,
+                        staffError: null,
+                        ownedGym: null,
+                        ownedGymError: null,
+                    };
+                }
+            ),
+        ]);
+
+        if (authOutcome.timedOut) {
+            return {
+                supabase,
+                user: null,
+                ...NULL_CONTEXT,
+                authStatus: 'auth_timeout' as AuthContextStatus,
+            };
+        }
+
+        if (authOutcome.error || !authOutcome.user || authOutcome.user.id !== sub) {
+            if (authOutcome.user && authOutcome.user.id !== sub) {
+                console.warn('[auth-context] User ID mismatch between getClaims() and getUser()');
+            }
+            return {
+                supabase,
+                user: null,
+                ...NULL_CONTEXT,
+                authStatus: 'unauthenticated' as AuthContextStatus,
+            };
+        }
+
+        const user = authOutcome.user;
+
+        if (contextOutcome.timedOut) {
             return {
                 supabase,
                 user,
@@ -115,6 +161,8 @@ export const getAuthGymContext = cache(async () => {
                 authStatus: 'context_timeout' as AuthContextStatus,
             };
         }
+
+        const { staffMember, staffError, ownedGym, ownedGymError } = contextOutcome;
 
         if (
             !staffError &&
