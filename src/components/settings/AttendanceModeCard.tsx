@@ -1,6 +1,7 @@
 'use client'
 
-import { useState, useTransition } from 'react'
+import { useCallback, useEffect, useRef, useState, useTransition } from 'react'
+import dynamic from 'next/dynamic'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import {
@@ -31,11 +32,107 @@ import {
     type GymAttendanceConfig,
 } from '@/lib/attendance-mode'
 import { formatIsoToDDMMYYYY } from '@/lib/dates'
+import type { Circle, LatLng, Map as LeafletMap, Marker } from 'leaflet'
+import 'leaflet/dist/leaflet.css'
 
 type StatusBanner = {
     type: 'success' | 'error' | 'warning'
     text: string
 }
+
+type PinMapProps = {
+    lat: number | null
+    lng: number | null
+    radiusMeters: number
+    onPick: (lat: number, lng: number) => void
+}
+
+// Leaflet touches `window` on import, so it is only loaded in the browser.
+const PinMap = dynamic<PinMapProps>(
+    async () => {
+        const L = await import('leaflet')
+
+        return function LeafletPinMap({ lat, lng, radiusMeters, onPick }: PinMapProps) {
+            const containerRef = useRef<HTMLDivElement>(null)
+            const layersRef = useRef<{ map: LeafletMap; marker: Marker; circle: Circle } | null>(null)
+
+            useEffect(() => {
+                const map = L.map(containerRef.current!, { worldCopyJump: true }).setView([20.5937, 78.9629], 4)
+                const street = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    maxZoom: 19,
+                    attribution: '&copy; OpenStreetMap contributors',
+                }).addTo(map)
+                const satellite = L.tileLayer(
+                    'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+                    { maxZoom: 19, maxNativeZoom: 18, attribution: 'Tiles &copy; Esri' }
+                )
+                L.control.layers({ Street: street, Satellite: satellite }, undefined, { collapsed: false }).addTo(map)
+
+                // A div icon avoids Leaflet's default marker images, which break under bundlers.
+                const marker = L.marker([0, 0], {
+                    draggable: true,
+                    icon: L.divIcon({
+                        className: '',
+                        html: '<div class="w-5 h-5 rounded-full bg-emerald-600 border-[3px] border-white shadow-lg"></div>',
+                        iconSize: [20, 20],
+                        iconAnchor: [10, 10],
+                    }),
+                })
+                const circle = L.circle([0, 0], {
+                    radius: 0,
+                    color: '#059669',
+                    weight: 2,
+                    fillOpacity: 0.15,
+                    interactive: false,
+                })
+
+                const pick = (position: LatLng) => {
+                    const wrapped = position.wrap()
+                    onPick(wrapped.lat, wrapped.lng)
+                }
+                marker.on('drag', () => circle.setLatLng(marker.getLatLng()))
+                marker.on('dragend', () => pick(marker.getLatLng()))
+                map.on('click', (e) => {
+                    marker.setLatLng(e.latlng).addTo(map)
+                    pick(e.latlng)
+                })
+
+                layersRef.current = { map, marker, circle }
+                return () => {
+                    map.remove()
+                    layersRef.current = null
+                }
+            }, [onPick])
+
+            useEffect(() => {
+                const { map, marker, circle } = layersRef.current!
+                if (lat === null || lng === null) {
+                    marker.remove()
+                    circle.remove()
+                    return
+                }
+
+                const point = L.latLng(lat, lng)
+                // Map clicks and drags have already moved the marker; only other changes recentre.
+                const movedElsewhere = !map.hasLayer(marker) || marker.getLatLng().distanceTo(point) > 1
+                marker.setLatLng(point).addTo(map)
+                circle.setLatLng(point).addTo(map).setRadius(radiusMeters)
+                if (movedElsewhere) map.fitBounds(circle.getBounds(), { maxZoom: 18 })
+            }, [lat, lng, radiusMeters])
+
+            return (
+                <div
+                    ref={containerRef}
+                    className="isolate h-64 w-full rounded-xl border border-slate-200 dark:border-slate-800"
+                />
+            )
+        }
+    },
+    {
+        ssr: false,
+        loading: () => <div className="h-64 w-full rounded-xl bg-slate-100 dark:bg-slate-800 animate-pulse" />,
+    }
+)
 
 export function AttendanceModeCard({
     initialConfig,
@@ -80,6 +177,14 @@ export function AttendanceModeCard({
     const mapsPreviewUrl = hasValidCoords
         ? `https://www.google.com/maps?q=${parsedLat},${parsedLng}`
         : null
+
+    const handleMapPick = useCallback((lat: number, lng: number) => {
+        setLatInput(lat.toFixed(6))
+        setLngInput(lng.toFixed(6))
+        // Any captured accuracy or message no longer describes a hand-placed pin.
+        setCapturedAccuracy(null)
+        setStatusMsg(null)
+    }, [])
 
     const handleUseCurrentLocation = () => {
         setStatusMsg(null)
@@ -352,6 +457,20 @@ export function AttendanceModeCard({
                         >
                             Last captured pin accuracy: ±{capturedAccuracy}m
                         </p>
+                    )}
+
+                    {mode === 'static_gps' && (
+                        <div className="space-y-1.5">
+                            <PinMap
+                                lat={hasValidCoords ? parsedLat : null}
+                                lng={hasValidCoords ? parsedLng : null}
+                                radiusMeters={Number(radiusInput) > 0 ? Number(radiusInput) : DEFAULT_CHECKIN_RADIUS_METERS}
+                                onPick={handleMapPick}
+                            />
+                            <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                                Click the map or drag the pin to your gym entrance, then save.
+                            </p>
+                        </div>
                     )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
