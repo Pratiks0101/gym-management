@@ -3,6 +3,7 @@ import { getOffers } from "@/app/actions/offers";
 import { requireDashboardAuth } from "@/lib/supabase/require-dashboard-auth";
 import { AddPlanForm } from "@/components/AddPlanForm";
 import { PlansAndOffersTabs } from "@/components/PlansAndOffersTabs";
+import ExportCsvButton from "@/components/ExportCsvButton";
 
 export default async function PlansPage() {
     const auth = await requireDashboardAuth({
@@ -37,6 +38,7 @@ export default async function PlansPage() {
                 offers={offers}
                 isOwner={isOwner}
                 addPlanForm={<AddPlanForm />}
+                exportPlanButton={isOwner ? <ExportCsvButton resource="plans" /> : null}
             />
         </div>
     );

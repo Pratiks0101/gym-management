@@ -6,6 +6,8 @@ import { getPlanBucket } from "@/lib/plans";
 import { getIstTodayIso } from "@/lib/dates";
 import RegisterMemberForm from "@/components/RegisterMemberForm";
 import MembersTableList from "@/components/MembersTableList";
+import ImportMembersDialog from "@/components/ImportMembersDialog";
+import ExportCsvButton from "@/components/ExportCsvButton";
 
 export default async function MembersPage() {
     const auth = await requireDashboardAuth({
@@ -81,13 +83,21 @@ export default async function MembersPage() {
 
     return (
         <div className="p-4 sm:p-6 space-y-8 max-w-7xl mx-auto">
-            <div>
-                <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
-                    Members
-                </h1>
-                <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mt-1">
-                    Register new gym members and view active subscriptions.
-                </p>
+            <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-slate-900 dark:text-white">
+                        Members
+                    </h1>
+                    <p className="text-slate-500 dark:text-slate-400 text-xs sm:text-sm mt-1">
+                        Register new gym members and view active subscriptions.
+                    </p>
+                </div>
+                {isOwner && (
+                    <div className="flex flex-wrap items-start gap-2">
+                        <ImportMembersDialog />
+                        <ExportCsvButton resource="members" />
+                    </div>
+                )}
             </div>
 
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">

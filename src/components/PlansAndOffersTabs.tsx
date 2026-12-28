@@ -25,6 +25,7 @@ type PlansAndOffersTabsProps = {
     offers: GymOffer[]
     isOwner: boolean
     addPlanForm: React.ReactNode
+    exportPlanButton: React.ReactNode
 }
 
 type PlanFilterTab = 'all' | PlanBucket
@@ -34,6 +35,7 @@ export function PlansAndOffersTabs({
     offers,
     isOwner,
     addPlanForm,
+    exportPlanButton,
 }: PlansAndOffersTabsProps) {
     const router = useRouter()
     const [activeTab, setActiveTab] = useState<'plans' | 'offers'>('plans')
@@ -177,6 +179,7 @@ export function PlansAndOffersTabs({
                             </h2>
 
                             <div className="flex flex-wrap items-center gap-1.5">
+                                {exportPlanButton}
                                 {(
                                     [
                                         { key: 'active', label: `Active (${counts.active})` },

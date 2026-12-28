@@ -5,6 +5,8 @@ A production-ready multi-tenant SaaS application designed for gym owners and adm
 ## Key Features
 
 - **Multi-Tenant Architecture:** Isolated data access for separate gym branches, managing member profiles, active subscriptions, and administrative roles.
+- **CSV Member Import:** Owners can migrate existing members from **Members → Import CSV**, with a preview, per-row validation, and duplicate checks before anything is saved. Requires the `import_member_migration_atomic` database function in Supabase.
+- **CSV Export:** Owners can download members and membership plans from their respective pages. Member exports include the currently active subscription, or the latest subscription if none is active; dates use IST. The export can include personal and billing information, so keep the downloaded file secure.
 - **Dynamic QR Check-in Engine:** Real-time access verification system featuring 10-second auto-regenerating QR tokens and mobile verification to eliminate proxy check-ins.
 - **Analytics Dashboard:** Visual performance tracking for monthly recurring revenue (MRR), total active members, subscription expirations, and attendance trends.
 - **Web Accessibility (a11y):** Built with strict keyboard navigation, high-contrast UI patterns, and ARIA-compliant component structures.
