@@ -178,31 +178,33 @@ export function PlansAndOffersTabs({
                                 {isOwner ? 'Membership Plans' : 'Active Plans'}
                             </h2>
 
-                            <div className="flex flex-wrap items-center gap-1.5">
-                                {exportPlanButton}
-                                {(
-                                    [
-                                        { key: 'active', label: `Active (${counts.active})` },
-                                        { key: 'scheduled', label: `Scheduled (${counts.scheduled})` },
-                                        ...(isOwner
-                                            ? [{ key: 'inactive' as const, label: `Inactive (${counts.inactive})` }]
-                                            : []),
-                                        { key: 'all', label: `All (${counts.all})` },
-                                    ] as const
-                                ).map((tab) => (
-                                    <button
-                                        key={tab.key}
-                                        type="button"
-                                        onClick={() => setPlanFilter(tab.key)}
-                                        className={`px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                                            planFilter === tab.key
-                                                ? 'bg-slate-900 text-white dark:bg-emerald-600 border-transparent'
-                                                : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
-                                        }`}
-                                    >
-                                        {tab.label}
-                                    </button>
-                                ))}
+                            <div className="flex w-full flex-col items-stretch gap-2 sm:w-auto sm:flex-row sm:flex-wrap sm:items-center sm:gap-1.5">
+                                {exportPlanButton && <div className="w-full sm:contents">{exportPlanButton}</div>}
+                                <div className="flex items-center gap-2 overflow-x-auto sm:contents">
+                                    {(
+                                        [
+                                            { key: 'active', label: `Active (${counts.active})` },
+                                            { key: 'scheduled', label: `Scheduled (${counts.scheduled})` },
+                                            ...(isOwner
+                                                ? [{ key: 'inactive' as const, label: `Inactive (${counts.inactive})` }]
+                                                : []),
+                                            { key: 'all', label: `All (${counts.all})` },
+                                        ] as const
+                                    ).map((tab) => (
+                                        <button
+                                            key={tab.key}
+                                            type="button"
+                                            onClick={() => setPlanFilter(tab.key)}
+                                            className={`shrink-0 whitespace-nowrap sm:shrink sm:whitespace-normal px-2.5 py-1 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                                                planFilter === tab.key
+                                                    ? 'bg-slate-900 text-white dark:bg-emerald-600 border-transparent'
+                                                    : 'bg-white dark:bg-slate-900 text-slate-600 dark:text-slate-300 border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-800'
+                                            }`}
+                                        >
+                                            {tab.label}
+                                        </button>
+                                    ))}
+                                </div>
                             </div>
                         </div>
 
