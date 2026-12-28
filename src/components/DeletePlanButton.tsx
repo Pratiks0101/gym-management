@@ -15,6 +15,15 @@ type DeletePlanButtonProps = {
 export function DeletePlanButton({ planId, planName, onError }: DeletePlanButtonProps) {
     const router = useRouter()
     const [isDeleting, setIsDeleting] = useState(false)
+    const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+    const showError = (message: string) => {
+        if (onError) {
+            onError(message)
+        } else {
+            setErrorMsg(message)
+        }
+    }
 
     const handleDelete = async (e: React.FormEvent<HTMLFormElement>) => {
         e.preventDefault()
@@ -24,35 +33,39 @@ export function DeletePlanButton({ planId, planName, onError }: DeletePlanButton
         if (!confirmed) return
 
         setIsDeleting(true)
+        setErrorMsg(null)
         try {
             const res = await deleteMembershipPlan(planId)
             if (!res?.success) {
-                const msg =
-                    res?.error ||
-                    'Cannot delete this plan while subscriptions exist. Mark it inactive instead.'
-                if (onError) {
-                    onError(msg)
-                } else {
-                    alert(msg)
-                }
+                showError(res?.error || 'Failed to delete plan')
                 return
             }
             invalidateRenewalCatalogCache()
             router.refresh()
         } catch (error: unknown) {
-            const msg = error instanceof Error ? error.message : 'Failed to delete plan'
-            if (onError) {
-                onError(msg)
-            } else {
-                alert(msg)
-            }
+            showError(error instanceof Error ? error.message : 'Failed to delete plan')
         } finally {
             setIsDeleting(false)
         }
     }
 
     return (
-        <form onSubmit={handleDelete}>
+        <form onSubmit={handleDelete} className={errorMsg ? 'flex w-full flex-col items-end gap-2' : undefined}>
+            {errorMsg && (
+                <div
+                    role="alert"
+                    className="flex w-full items-start justify-between gap-2 rounded-md border border-red-200 dark:border-red-800 bg-red-50 dark:bg-red-950/50 px-3 py-2 text-red-700 dark:text-red-300"
+                >
+                    <span>{errorMsg}</span>
+                    <button
+                        type="button"
+                        onClick={() => setErrorMsg(null)}
+                        className="shrink-0 font-semibold underline cursor-pointer"
+                    >
+                        Dismiss
+                    </button>
+                </div>
+            )}
             <button
                 type="submit"
                 disabled={isDeleting}

@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache'
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
 import { safeQueryWithFallback } from '@/lib/resilience'
 import { measureAsync } from '@/lib/performance'
+import { getIstTodayIso } from '@/lib/dates'
 import type { PlanBucket } from '@/lib/plans'
 
 export type { PlanBucket }
@@ -217,6 +218,36 @@ export async function togglePlanStatus(planId: string, currentStatus: boolean) {
     return { success: true }
 }
 
+const DUES_PAGE_SIZE = 1000
+
+// Paged so the ₹ total stays exact beyond the API's per-request row cap
+async function getPlanPendingDues(supabase: SupabaseServerClient, gymId: string, planId: string) {
+    let count = 0
+    let total = 0
+
+    for (;;) {
+        const { data, count: matched, error } = await supabase
+            .from('subscriptions')
+            .select('due_amount', { count: 'exact' })
+            .eq('gym_id', gymId)
+            .eq('plan_id', planId)
+            .gt('due_amount', 0)
+            .order('id')
+            .range(count, count + DUES_PAGE_SIZE - 1)
+
+        if (error) return { count, total, error }
+
+        for (const row of data ?? []) total += Number(row.due_amount)
+        count += data?.length ?? 0
+
+        if (!data?.length || count >= (matched ?? 0)) return { count, total, error: null }
+    }
+}
+
+function pluralizeSubscriptions(count: number) {
+    return count === 1 ? 'subscription' : 'subscriptions'
+}
+
 export async function deleteMembershipPlan(planId: string) {
     const ctx = await requireGymContext(true)
     if ('error' in ctx) return { success: false, error: ctx.error }
@@ -224,43 +255,84 @@ export async function deleteMembershipPlan(planId: string) {
     const cleanPlanId = String(planId || '').trim()
     if (!cleanPlanId) return { success: false, error: 'Invalid plan ID' }
 
-    const todayIso = new Date().toISOString().slice(0, 10)
-
-    const { count, error: countError } = await ctx.supabase
-        .from('subscriptions')
-        .select('id', { count: 'exact', head: true })
+    const { data: plan, error: planError } = await ctx.supabase
+        .from('membership_plans')
+        .select('is_active')
+        .eq('id', cleanPlanId)
         .eq('gym_id', ctx.gymId)
-        .eq('plan_id', cleanPlanId)
-        .gte('end_date', todayIso)
+        .maybeSingle()
 
-    if (countError) {
-        console.error('[Subscription Check Error]:', countError.message)
-        return { success: false, error: countError.message }
+    if (planError) {
+        console.error('[Plan Lookup Error]:', planError.message)
+        return { success: false, error: planError.message }
+    }
+    if (!plan) {
+        return { success: false, error: 'Plan not found. It may already be deleted; please refresh the page.' }
+    }
+    // A null status is shown as active in the UI, so only an explicit false counts as inactive
+    if (plan.is_active !== false) {
+        return { success: false, error: 'This plan is still active. Mark it Inactive first, then delete it.' }
     }
 
-    if (count && count > 0) {
+    const countSubscriptions = () =>
+        ctx.supabase
+            .from('subscriptions')
+            .select('id', { count: 'exact', head: true })
+            .eq('gym_id', ctx.gymId)
+            .eq('plan_id', cleanPlanId)
+
+    const [active, dues, history] = await Promise.all([
+        countSubscriptions().gte('end_date', getIstTodayIso()),
+        getPlanPendingDues(ctx.supabase, ctx.gymId, cleanPlanId),
+        countSubscriptions(),
+    ])
+
+    const checkError = active.error || dues.error || history.error
+    if (checkError) {
+        console.error('[Subscription Check Error]:', checkError.message)
+        return { success: false, error: checkError.message }
+    }
+
+    const activeCount = active.count ?? 0
+    if (activeCount > 0 || dues.count > 0) {
+        const dueTotal = dues.total.toLocaleString('en-IN', { maximumFractionDigits: 2 })
         return {
             success: false,
-            error: 'Cannot delete plan: Subscriptions exist under this plan. Please mark it as inactive instead.',
+            error: `Cannot delete plan: ${activeCount} active ${pluralizeSubscriptions(activeCount)}, ${dues.count} ${pluralizeSubscriptions(dues.count)} with pending dues (₹${dueTotal} due). Keep the plan Inactive.`,
         }
     }
 
-    // Remove any offer_plans links if the DB does not cascade on delete
-    await ctx.supabase
-        .from('offer_plans')
-        .delete()
-        .eq('gym_id', ctx.gymId)
-        .eq('plan_id', cleanPlanId)
+    const historyCount = history.count ?? 0
+    if (historyCount > 0) {
+        return {
+            success: false,
+            error: `Cannot permanently delete plan: ${historyCount} past ${pluralizeSubscriptions(historyCount)} still reference it, and the database protects that history (ON DELETE RESTRICT). Keep it Inactive as an archived plan.`,
+        }
+    }
 
-    const { error } = await ctx.supabase
+    // offer_plans links are removed by the DB (ON DELETE CASCADE)
+    const { data: deletedRows, error } = await ctx.supabase
         .from('membership_plans')
         .delete()
         .eq('id', cleanPlanId)
         .eq('gym_id', ctx.gymId)
+        .eq('is_active', false)
+        .select('id')
 
     if (error) {
         console.error('[Delete Plan Error]:', error.message)
-        return { success: false, error: error.message }
+        // 23503: a subscription was added after the checks above
+        const message =
+            error.code === '23503'
+                ? 'Cannot delete plan: other records now reference it. Keep it Inactive.'
+                : error.message
+        return { success: false, error: message }
+    }
+    if (!deletedRows?.length) {
+        return {
+            success: false,
+            error: 'Plan was not deleted. It may have been changed or removed, or you may not have permission. Please refresh and try again.',
+        }
     }
 
     revalidatePlanViews()

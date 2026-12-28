@@ -37,7 +37,7 @@ export function PlansAndOffersTabs({
 }: PlansAndOffersTabsProps) {
     const router = useRouter()
     const [activeTab, setActiveTab] = useState<'plans' | 'offers'>('plans')
-    const [planFilter, setPlanFilter] = useState<PlanFilterTab>('all')
+    const [planFilter, setPlanFilter] = useState<PlanFilterTab>('active')
     const [actionError, setActionError] = useState<string | null>(null)
     const [busyPlanId, setBusyPlanId] = useState<string | null>(null)
     const [isPending, startTransition] = useTransition()
@@ -179,12 +179,12 @@ export function PlansAndOffersTabs({
                             <div className="flex flex-wrap items-center gap-1.5">
                                 {(
                                     [
-                                        { key: 'all', label: `All (${counts.all})` },
                                         { key: 'active', label: `Active (${counts.active})` },
                                         { key: 'scheduled', label: `Scheduled (${counts.scheduled})` },
                                         ...(isOwner
                                             ? [{ key: 'inactive' as const, label: `Inactive (${counts.inactive})` }]
                                             : []),
+                                        { key: 'all', label: `All (${counts.all})` },
                                     ] as const
                                 ).map((tab) => (
                                     <button
@@ -211,7 +211,11 @@ export function PlansAndOffersTabs({
 
                         {visiblePlans.length === 0 ? (
                             <div className="border border-dashed border-slate-300 dark:border-slate-800 rounded-xl p-8 text-center bg-slate-50 dark:bg-slate-900/50 text-slate-500 dark:text-slate-400 text-sm">
-                                No plans in this view.
+                                {planFilter !== 'active'
+                                    ? 'No plans in this view.'
+                                    : isOwner
+                                        ? 'No active plans right now. Add a new plan or check Inactive/All.'
+                                        : 'No active plans right now. Check Scheduled/All.'}
                             </div>
                         ) : (
                             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
