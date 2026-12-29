@@ -3,6 +3,7 @@
 import React, { useRef, useState } from "react"
 import { Camera, Upload, X, User } from "lucide-react"
 import Image from "next/image"
+import { compressImage } from "@/lib/image-compress"
 
 type PhotoUploadProps = {
     onImageSelected: (file: File | null) => void
@@ -18,87 +19,22 @@ export default function PhotoUpload({ onImageSelected, disabled = false }: Photo
 
     const captureCountRef = useRef(0)
 
-    const compressImageNative = (file: File, maxDim = 800, quality = 0.75): Promise<File> => {
-        return new Promise((resolve, reject) => {
-            const img = document.createElement('img')
-            const reader = new FileReader()
-
-            reader.onload = (e) => {
-                img.src = e.target?.result as string
-            }
-
-            img.onload = () => {
-                let width = img.width
-                let height = img.height
-
-                if (width > height) {
-                    if (width > maxDim) {
-                        height = Math.round((height * maxDim) / width)
-                        width = maxDim
-                    }
-                } else {
-                    if (height > maxDim) {
-                        width = Math.round((width * maxDim) / height)
-                        height = maxDim
-                    }
-                }
-
-                const canvas = document.createElement('canvas')
-                canvas.width = width
-                canvas.height = height
-
-                const ctx = canvas.getContext('2d')
-                if (ctx) {
-                    ctx.drawImage(img, 0, 0, width, height)
-                }
-
-                const dataUrl = canvas.toDataURL('image/jpeg', quality)
-
-                const arr = dataUrl.split(',')
-                const mime = arr[0].match(/:(.*?);/)?.[1] || 'image/jpeg'
-                const bstr = atob(arr[1])
-                let n = bstr.length
-                const u8arr = new Uint8Array(n)
-                while (n--) {
-                    u8arr[n] = bstr.charCodeAt(n)
-                }
-
-                const blob = new Blob([u8arr], { type: mime })
-                const compressedFile = new File(
-                    [blob],
-                    `${file.name.replace(/\.[^/.]+$/, "")}_compressed.jpg`,
-                    { type: 'image/jpeg' }
-                )
-                resolve(compressedFile)
-            }
-
-            img.onerror = (err) => reject(err)
-            reader.readAsDataURL(file)
-        })
+    const processPhoto = async (file: File) => {
+        try {
+            const compressed = await compressImage(file, 'memberPhoto')
+            setPreview(URL.createObjectURL(compressed))
+            onImageSelected(compressed)
+        } catch (error) {
+            console.error('Image Processing failed:', error)
+            alert(error instanceof Error ? error.message : 'Failed to process image. Please try another file.')
+        }
     }
 
     const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0]
         if (!file) return
 
-        try {
-            const compressed = await compressImageNative(file, 800, 0.75)
-
-            if (compressed.size > 300 * 1024) {
-                alert('Image size is too large even after compression. Please select a smaller photo')
-                return
-            }
-
-            console.log(`Original Size: ${(file.size / 1024).toFixed(1)} KB`)
-            console.log(`Compressed Size: ${(compressed.size / 1024).toFixed(1)} KB`)
-
-            const previewUrl = URL.createObjectURL(compressed)
-            setPreview(previewUrl)
-            onImageSelected(compressed)
-        } catch (error) {
-            console.error('Image Processing failed:', error)
-            alert('Failed to process image. Please try another file.')
-        }
+        await processPhoto(file)
     }
 
     const startCamera = async () => {
@@ -138,34 +74,26 @@ export default function PhotoUpload({ onImageSelected, disabled = false }: Photo
         const canvas = document.createElement('canvas')
         const size = Math.min(video.videoWidth || 640, video.videoHeight || 480)
 
-        canvas.width = 600
-        canvas.height = 600
+        canvas.width = size
+        canvas.height = size
         const ctx = canvas.getContext('2d')
 
         if (ctx) {
             const startX = (video.videoWidth - size) / 2
             const startY = (video.videoHeight - size) / 2
-            ctx.drawImage(video, startX, startY, size, size, 0, 0, 600, 600)
+            ctx.drawImage(video, startX, startY, size, size, 0, 0, size, size)
         }
 
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.8)
-        const arr = dataUrl.split(',')
-        const mime = arr[0].match(/:(.*?);/)?.[1] || 'image/jpeg'
-        const bstr = atob(arr[1])
-        let n = bstr.length
-        const u8arr = new Uint8Array(n)
-        while (n--) {
-            u8arr[n] = bstr.charCodeAt(n)
+        // JPEG keeps the frame opaque, so the Safari fallback stays JPEG.
+        const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.95))
+        stopCamera()
+        if (!blob) {
+            alert('Failed to capture photo. Please try again.')
+            return
         }
-
-        const blob = new Blob([u8arr], { type: mime })
 
         captureCountRef.current += 1
-        const file = new File([blob], `capture_${captureCountRef.current}.jpg`, { type: 'image/jpeg' })
-
-        setPreview(URL.createObjectURL(file))
-        onImageSelected(file)
-        stopCamera()
+        await processPhoto(new File([blob], `capture_${captureCountRef.current}.jpg`, { type: 'image/jpeg' }))
     }
 
     const stopCamera = () => {

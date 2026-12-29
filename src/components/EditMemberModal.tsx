@@ -28,10 +28,18 @@ export default function EditMemberModal({ member }: EditMemberModalProps) {
     
     // Photo state
     const [selectedFile, setSelectedFile] = useState<File | null>(null)
+    const [errorMsg, setErrorMsg] = useState<string | null>(null)
+
+    const closeModal = () => {
+        setIsOpen(false)
+        setSelectedFile(null)
+        setErrorMsg(null)
+    }
 
     const handleSubmit = async (e: React.FormEvent) => {
         e.preventDefault()
         setIsLoading(true)
+        setErrorMsg(null)
 
         const formData = new FormData()
         formData.append('full_name', fullName)
@@ -43,16 +51,18 @@ export default function EditMemberModal({ member }: EditMemberModalProps) {
         if (selectedFile) {
             formData.append('photo', selectedFile)
         }
-        if (member.photo_url) {
-            formData.append('existing_photo_url', member.photo_url)
-        }
 
         try {
-            await updateMember(member.id, formData)
-            setIsLoading(false)
-            setIsOpen(false)
+            const result = await updateMember(member.id, formData)
+            if (result.success) {
+                closeModal()
+            } else {
+                setErrorMsg(result.error)
+            }
         } catch (error) {
             console.error('Failed to update member:', error)
+            setErrorMsg('Failed to update member. Please try again.')
+        } finally {
             setIsLoading(false)
         }
     }
@@ -84,7 +94,7 @@ export default function EditMemberModal({ member }: EditMemberModalProps) {
                             </div>
                             <button
                                 type="button"
-                                onClick={() => setIsOpen(false)}
+                                onClick={closeModal}
                                 className="text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 cursor-pointer p-1 rounded-lg"
                             >
                                 <X className="w-5 h-5" />
@@ -152,11 +162,17 @@ export default function EditMemberModal({ member }: EditMemberModalProps) {
                                 </select>
                             </div>
 
+                            {errorMsg && (
+                                <p role="alert" className="text-xs font-medium text-rose-600 dark:text-rose-400">
+                                    {errorMsg}
+                                </p>
+                            )}
+
                             {/* Footer Buttons */}
                             <div className="flex items-center justify-end gap-2 pt-3 border-t border-slate-100 dark:border-slate-800">
                                 <button
                                     type="button"
-                                    onClick={() => setIsOpen(false)}
+                                    onClick={closeModal}
                                     className="px-3.5 py-1.5 text-xs font-semibold text-slate-600 dark:text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg cursor-pointer"
                                 >
                                     Cancel

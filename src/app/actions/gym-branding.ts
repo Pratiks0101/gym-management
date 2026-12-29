@@ -1,10 +1,10 @@
 'use server'
 
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
+import { getImageExtension, IMAGE_CACHE_CONTROL, validateImageUpload } from '@/lib/image-limits'
 import { revalidatePath } from 'next/cache'
 
 const BUCKET_NAME = 'member-photos'
-const MAX_SIZE_BYTES = 2 * 1024 * 1024 // 2MB
 
 function extractStoragePathFromUrl(publicUrl: string | null) {
     if (!publicUrl) return null
@@ -45,11 +45,9 @@ export async function uploadGymBranding(formData: FormData) {
         if (!file || file.size === 0 || file.name === undefined) {
             return { error: 'Please select an image file to upload' }
         }
-        if (!file.type.startsWith('image/')) {
-            return { error: 'Only image files are allowed' }
-        }
-        if (file.size > MAX_SIZE_BYTES) {
-            return { error: 'File size exceeds the maximum limit of 2MB' }
+        const invalid = validateImageUpload(file, kind)
+        if (invalid) {
+            return { error: invalid }
         }
 
         const { data: gymData, error: gymError } = await supabase
@@ -62,8 +60,7 @@ export async function uploadGymBranding(formData: FormData) {
             return { error: 'Gym profile not found for the logged-in user' }
         }
 
-        const fileExtension = file.name.split('.').pop()?.toLowerCase() || 'png'
-        const filePath = `${gymData.id}/branding/${kind}-${Date.now()}.${fileExtension}`
+        const filePath = `${gymData.id}/branding/${kind}-${Date.now()}.${getImageExtension(file.type)}`
 
         const arrayBuffer = await file.arrayBuffer()
         const buffer = Buffer.from(arrayBuffer)
@@ -71,8 +68,8 @@ export async function uploadGymBranding(formData: FormData) {
         const { data: uploadData, error: uploadError } = await supabase.storage
             .from(BUCKET_NAME)
             .upload(filePath, buffer, {
-                contentType: file.type || 'image/jpeg',
-                cacheControl: '3600',
+                contentType: file.type,
+                cacheControl: IMAGE_CACHE_CONTROL,
                 upsert: false,
             })
 

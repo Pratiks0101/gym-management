@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation'
 import Image from 'next/image'
 import { Crop, Image as ImageIcon, Loader2, Trash2, Upload, X } from 'lucide-react'
 import { uploadGymBranding, deleteGymBranding } from '@/app/actions/gym-branding'
-import { cropImageToCover } from '@/lib/image-crop'
+import { compressImage, type ImagePresetName } from '@/lib/image-compress'
 
 export type BrandingKind = 'logo' | 'banner'
 
@@ -25,89 +25,6 @@ type GymBrandingManagerProps = {
     bannerUrl?: string | null
     onSuccess?: (payload: { kind: 'logo' | 'banner'; action: 'upload' | 'delete'; url?: string | null }) => void
     renderTrigger?: (actions: BrandingMenuActions) => React.ReactNode
-}
-
-const MAX_PAYLOAD_BYTES = 850 * 1024 // 850 KB SAFETY NET
-
-const compressImageNative = (file: File, maxDim = 800, quality = 0.75): Promise<File> => {
-    return new Promise((resolve, reject) => {
-        const img = document.createElement('img')
-        const reader = new FileReader()
-
-        reader.onload = (e) => {
-            if (typeof e.target?.result === 'string') {
-                img.src = e.target.result
-            } else {
-                reject(new Error('Failed to read image data'))
-            }
-        }
-
-        reader.onerror = (err) => reject(err)
-
-        img.onload = () => {
-            let width = img.width
-            let height = img.height
-
-            if (width > height) {
-                if (width > maxDim) {
-                    height = Math.round((height * maxDim) / width)
-                    width = maxDim
-                }
-            } else {
-                if (height > maxDim) {
-                    width = Math.round((width * maxDim) / height)
-                    height = maxDim
-                }
-            }
-
-            const canvas = document.createElement('canvas')
-            canvas.width = width
-            canvas.height = height
-
-            const ctx = canvas.getContext('2d')
-            if (ctx) {
-                ctx.drawImage(img, 0, 0, width, height)
-            }
-
-            const dataUrl = canvas.toDataURL('image/jpeg', quality)
-            const arr = dataUrl.split(',')
-            if (!arr[1]) {
-                reject(new Error('Failed to encode compressed image'))
-                return
-            }
-
-            const mime = arr[0].match(/:(.*?);/)?.[1] || 'image/jpeg'
-            const bstr = atob(arr[1])
-            let n = bstr.length
-            const u8arr = new Uint8Array(n)
-            while (n--) {
-                u8arr[n] = bstr.charCodeAt(n)
-            }
-
-            const blob = new Blob([u8arr], { type: mime })
-            const compressedFile = new File(
-                [blob],
-                `${file.name.replace(/\.[^/.]+$/, "")}_compressed.jpg`,
-                { type: 'image/jpeg' }
-            )
-            resolve(compressedFile)
-        }
-
-        img.onerror = (err) => reject(err)
-        reader.readAsDataURL(file)
-    })
-}
-
-async function prepareUploadFile(file: File, maxDim: number, initialQuality: number): Promise<File> {
-    if (file.size <= MAX_PAYLOAD_BYTES && file.type.startsWith('image/')) {
-        return file
-    }
-
-    let processed = await compressImageNative(file, maxDim, initialQuality)
-    if (processed.size > MAX_PAYLOAD_BYTES) {
-        processed = await compressImageNative(file, Math.min(maxDim, 1024), 0.6)
-    }
-    return processed
 }
 
 export function GymBrandingManager({
@@ -136,16 +53,13 @@ export function GymBrandingManager({
         }
     }, [pendingBannerPreview])
 
-    const sendBrandingUpload = async (file: File, kind: 'logo' | 'banner') => {
+    const sendBrandingUpload = async (file: File, kind: 'logo' | 'banner', preset: ImagePresetName) => {
         setErrorMsg(null)
         setActiveKind(kind)
         setActiveAction('upload')
 
         try {
-            const preparedFile =
-                kind === 'logo'
-                    ? await prepareUploadFile(file, 600, 0.8)
-                    : await prepareUploadFile(file, 1600, 0.78)
+            const preparedFile = await compressImage(file, preset)
 
             const formData = new FormData()
             formData.append('kind', kind)
@@ -203,7 +117,7 @@ export function GymBrandingManager({
             return
         }
 
-        await sendBrandingUpload(file, 'logo')
+        await sendBrandingUpload(file, 'logo', 'logo')
     }
 
     const handleBannerSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -237,18 +151,9 @@ export function GymBrandingManager({
     const handleConfirmBanner = async (convertToCover: boolean) => {
         if (!pendingBannerFile) return
 
-        let finalFile = pendingBannerFile
-        if (convertToCover) {
-            try {
-                finalFile = await cropImageToCover(pendingBannerFile, 1200, 400, 0.85)
-            } catch (err: unknown) {
-                setErrorMsg(err instanceof Error ? err.message : 'Failed to crop banner into cover format')
-                return
-            }
-        }
-
+        const file = pendingBannerFile
         cancelPendingBanner()
-        await sendBrandingUpload(finalFile, 'banner')
+        await sendBrandingUpload(file, 'banner', convertToCover ? 'bannerCover' : 'banner')
     }
 
     const actions: BrandingMenuActions = {
@@ -353,7 +258,7 @@ export function GymBrandingManager({
                                         Banner Cover Format
                                     </h3>
                                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                                        Convert into a wide cover rectangle (3:1) or upload as-it-is.
+                                        Convert into a wide cover rectangle (3:1) or keep the original shape.
                                     </p>
                                 </div>
                                 <button
@@ -389,7 +294,7 @@ export function GymBrandingManager({
                                     onClick={() => handleConfirmBanner(false)}
                                     className="px-3.5 py-2 text-xs font-semibold rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-800 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-700 cursor-pointer"
                                 >
-                                    Upload Original
+                                    Upload Without Cropping
                                 </button>
                                 <button
                                     type="button"

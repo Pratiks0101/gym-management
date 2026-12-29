@@ -4,6 +4,7 @@ import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
+import { getImageExtension, IMAGE_CACHE_CONTROL, validateImageUpload } from '@/lib/image-limits'
 import type { PostPaymentReceiptData } from '@/components/shared/PostPaymentDialog'
 import {
     addDaysToIso,
@@ -36,7 +37,6 @@ const normPhone = (s: string) => {
 const getPaymentStatus = (due: number, paid: number) =>
     due <= 0 ? 'paid' : paid > 0 ? 'partial' : 'unpaid'
 
-const revalidateMemberOnly = () => revalidatePath('/dashboard/members')
 const revalidateAllBillingViews = () => {
     revalidatePath('/dashboard')
     revalidatePath('/dashboard/members')
@@ -217,13 +217,17 @@ async function removeAvatarIfPresent(supabase: SupabaseServerClient, photoUrl: s
 
 async function uploadMemberAvatar(supabase: SupabaseServerClient, gymId: string, file: File | null) {
     if (!file || file.size <= 0 || file.name === 'undefined') return null
-    const ext = file.type === 'image/png' ? 'png' : file.type === 'image/webp' ? 'webp' : 'jpg'
-    const path = `${gymId}/${Date.now()}.${ext}`
+    const invalid = validateImageUpload(file, 'memberPhoto')
+    if (invalid) {
+        console.error('Rejected avatar upload:', invalid)
+        return null
+    }
+    const path = `${gymId}/${Date.now()}.${getImageExtension(file.type)}`
     const buffer = Buffer.from(await file.arrayBuffer())
 
     const { data, error } = await supabase.storage
         .from('member-photos')
-        .upload(path, buffer, { contentType: file.type || 'image/jpeg', cacheControl: '3600', upsert: true })
+        .upload(path, buffer, { contentType: file.type, cacheControl: IMAGE_CACHE_CONTROL, upsert: true })
 
     if (error || !data) {
         if (error) console.error('Error uploading avatar:', error)
@@ -597,14 +601,51 @@ export async function clearMemberDue(formData: FormData) {
     return { success: true, receipt }
 }
 
-export async function updateMember(memberId: string, formData: FormData) {
+export async function updateMember(
+    memberId: string,
+    formData: FormData
+): Promise<{ success: true } | { success: false; error: string }> {
     const { supabase, gym } = await requireAuthedGymContext()
     const full_name = String(formData.get('full_name') || '').trim()
     const phone = String(formData.get('phone') || '').trim()
-    if (!full_name || !phone) throw new Error('Name and phone are required')
+    const email = String(formData.get('email') || '').trim() || null
+    const gender = String(formData.get('gender') || 'male')
+    const photo = formData.get('photo') as File | null
+    if (!full_name || !phone) return { success: false, error: 'Name and phone are required' }
 
-    const { error } = await supabase.from('members').update({ full_name, phone }).eq('id', memberId).eq('gym_id', gym.id)
-    if (error) throw new Error(error.message)
+    const { data: member, error: fetchError } = await supabase
+        .from('members')
+        .select('photo_url')
+        .eq('id', memberId)
+        .eq('gym_id', gym.id)
+        .single()
 
-    revalidateMemberOnly()
+    if (fetchError || !member) return { success: false, error: 'Member not found' }
+
+    let newPhotoUrl: string | null = null
+    if (photo && photo.size > 0) {
+        const invalid = validateImageUpload(photo, 'memberPhoto')
+        if (invalid) return { success: false, error: invalid }
+
+        newPhotoUrl = await uploadMemberAvatar(supabase, gym.id, photo)
+        if (!newPhotoUrl) return { success: false, error: 'Failed to upload the photo' }
+    }
+
+    // Selecting the row back catches updates that matched nothing, so the old photo is not removed by mistake.
+    const { data: updated, error } = await supabase
+        .from('members')
+        .update({ full_name, phone, email, gender, ...(newPhotoUrl && { photo_url: newPhotoUrl }) })
+        .eq('id', memberId)
+        .eq('gym_id', gym.id)
+        .select('id')
+
+    if (error || !updated?.length) {
+        await removeAvatarIfPresent(supabase, newPhotoUrl)
+        return { success: false, error: error?.message || 'Failed to update member' }
+    }
+
+    if (newPhotoUrl) await removeAvatarIfPresent(supabase, member.photo_url)
+
+    revalidateAllBillingViews()
+    return { success: true }
 }
