@@ -272,7 +272,12 @@ export default function RenewMemberModal({ member, plans, offers = [], showText 
 
                                     {dateMeta.isExpired && dateMeta.actualRenewal ? (
                                         <div className="flex flex-wrap items-center gap-2">
-                                            {[{ label: 'Today', iso: todayIso }, { label: 'Actual Renewal Date', iso: dateMeta.actualRenewal }].map((opt) => (
+                                            {[
+                                                { label: 'Today', iso: todayIso }, 
+                                                ...(dateMeta.actualRenewal !== todayIso
+                                                    ? [{ label: 'Actual Renewal Date', iso: dateMeta.actualRenewal }]
+                                                    : [])
+                                            ].map((opt) => (
                                                 <button key={opt.iso} type="button" disabled={isFormBusy} onClick={() => setStartDate(opt.iso)} className={`text-[11px] font-semibold px-3 py-1.5 rounded-lg border transition cursor-pointer ${activeStartDate === opt.iso ? 'bg-indigo-600 text-white border-indigo-600' : 'bg-slate-50 dark:bg-slate-950 text-slate-700 dark:text-slate-300 border-slate-300 dark:border-slate-700 hover:bg-slate-100 dark:hover:bg-slate-800'}`}>
                                                     {opt.label} ({formatIsoToDDMMYYYY(opt.iso)})
                                                 </button>

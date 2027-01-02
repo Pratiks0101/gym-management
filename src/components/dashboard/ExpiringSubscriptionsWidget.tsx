@@ -110,13 +110,16 @@ export function ExpiringSubscriptionsWidget({expiringSoon, gymName = 'Test Gym',
                             {filteredExpiring.length === 0 ? (
                                 <p className="text-xs text-slate-400 text-center py-4">No matching members found.</p>
                             ) : (
-                                filteredExpiring.map((sub) => {
+                                filteredExpiring.map((sub, index) => {
                                     const fullName = sub.full_name || sub.members?.full_name || 'Member'
                                     const phone = sub.phone || sub.members?.phone || ''
                                     const photoUrl = sub.members?.photo_url
                                     const planName = sub.plan_name || sub.membership_plans?.plan_name || sub.plans?.name || 'Standard Plan'
                                     const formattedDate = formatIsoToDDMMYYYY(sub.end_date)
                                     const id = String(sub.members?.id ?? sub.member_id ?? sub.id)
+                                    const rowKey = sub.id != null
+                                        ? `expiring-${String(sub.id)}-${id}`
+                                        : `expiring-${index}-${id || formattedDate}`
 
                                     const whatsappUrl = generateMembershipRenewalReminderLink({
                                         phone,
@@ -127,7 +130,7 @@ export function ExpiringSubscriptionsWidget({expiringSoon, gymName = 'Test Gym',
                                     })
 
                                     return (
-                                        <div key={id || formattedDate} className="py-3 flex items-center justify-between gap-2 sm:gap-3">
+                                        <div key={rowKey} className="py-3 flex items-center justify-between gap-2 sm:gap-3">
                                             <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
                                                 {photoUrl ? (
                                                     <Image

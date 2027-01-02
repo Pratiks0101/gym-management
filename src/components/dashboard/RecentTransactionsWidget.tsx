@@ -1,5 +1,6 @@
 import Link from 'next/link'
 import { Calendar } from 'lucide-react'
+import { formatIsoToDDMMYYYY, getIstTodayIso } from '@/lib/dates'
 
 type RecentPayment = {
     id: string | number
@@ -12,6 +13,12 @@ type RecentPayment = {
 
 type TransactionsProps = {
     recentPayments: RecentPayment[]
+}
+
+function formatPaymentIstDate(createdAt: string): string {
+    const parsed = new Date(createdAt)
+    if (Number.isNaN(parsed.getTime())) return createdAt
+    return formatIsoToDDMMYYYY(getIstTodayIso(parsed))
 }
 
 export function RecentTransactionsWidget({ recentPayments }: TransactionsProps) {
@@ -36,7 +43,7 @@ export function RecentTransactionsWidget({ recentPayments }: TransactionsProps) 
                                     {p.members?.full_name || 'Gym Member'}
                                 </p>
                                 <p className="text-[10px] text-slate-500 dark:text-slate-400">
-                                    {new Date(p.created_at).toLocaleDateString('en-IN')}
+                                    {formatPaymentIstDate(p.created_at)}
                                 </p>
                             </div>
                             <div className="text-right">

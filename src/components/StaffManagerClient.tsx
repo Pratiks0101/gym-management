@@ -19,7 +19,7 @@ import {
 } from 'lucide-react'
 import { toggleTrainerStatus, deleteTrainerAccount, resetTrainerPassword } from '@/app/actions/staff'
 import { AddTrainerForm } from '@/components/AddTrainerForm'
-import { formatIsoToDDMMYYYY } from '@/lib/dates'
+import { formatIsoToDDMMYYYY, getIstTodayIso } from '@/lib/dates'
 
 export type StaffMemberRow = {
     id: string
@@ -40,13 +40,13 @@ type StaffManagerClientProps = {
 
 function formatCreatedDate(isoValue: string): string {
     if (!isoValue) return '-'
-    const datePart = isoValue.slice(0, 10)
-    if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
-        return formatIsoToDDMMYYYY(datePart)
+    const trimmed = isoValue.trim()
+    if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
+        return formatIsoToDDMMYYYY(trimmed)
     }
-    const parsed = new Date(isoValue)
+    const parsed = new Date(trimmed)
     if (Number.isNaN(parsed.getTime())) return '-'
-    return formatIsoToDDMMYYYY(parsed.toISOString().slice(0, 10))
+    return formatIsoToDDMMYYYY(getIstTodayIso(parsed))
 }
 
 export function StaffManagerClient({ initialStaff }: StaffManagerClientProps) {

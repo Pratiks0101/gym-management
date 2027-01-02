@@ -1,7 +1,7 @@
 'use server'
 
 import { getAuthGymContext } from '@/lib/supabase/auth-context'
-import { formatIsoToDDMMYYYY, getIstTodayIso } from '@/lib/dates'
+import { addDaysToIso, formatIsoToDDMMYYYY, getIstTodayIso } from '@/lib/dates'
 import type { PostPaymentReceiptData } from '@/components/shared/PostPaymentDialog'
 import { safeQueryWithFallback } from '@/lib/resilience'
 import { measureAsync } from '@/lib/performance'
@@ -22,6 +22,12 @@ export type PaymentLogItem = {
         email?: string | null
     } | null
     receipt?: PostPaymentReceiptData | null
+}
+
+export type PaymentPnlRow = {
+    amount_paid: number | string | null
+    payment_method: string | null
+    created_at: string
 }
 
 type ReceiptSettingsRow = {
@@ -73,15 +79,29 @@ function firstOrNull<T>(value: T | T[] | null | undefined): T | null {
     return Array.isArray(value) ? (value[0] ?? null) : value
 }
 
-function formatReceiptDate(isoOrDate: string | Date): string {
-    const raw = typeof isoOrDate === 'string' ? isoOrDate : getIstTodayIso(isoOrDate)
-    const datePart = raw.slice(0, 10)
-    if (/^\d{4}-\d{2}-\d{2}$/.test(datePart)) {
-        return formatIsoToDDMMYYYY(datePart)
+function normalizeIsoDateForReceipt(rawDate: string): string | null {
+    const trimmed = rawDate.trim()
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return null
+    try {
+        return addDaysToIso(trimmed, 0)
+    } catch {
+        return null
     }
-    const d = new Date(raw)
-    if (Number.isNaN(d.getTime())) return ''
-    return formatIsoToDDMMYYYY(getIstTodayIso(d))
+}
+
+function formatReceiptDate(isoOrDate: string | Date): string {
+    if (typeof isoOrDate !== 'string') {
+        return formatIsoToDDMMYYYY(getIstTodayIso(isoOrDate))
+    }
+
+    const normalizedIso = normalizeIsoDateForReceipt(isoOrDate)
+    if (normalizedIso) {
+        return formatIsoToDDMMYYYY(normalizedIso)
+    }
+
+    const parsed = new Date(isoOrDate)
+    if (Number.isNaN(parsed.getTime())) return ''
+    return formatIsoToDDMMYYYY(getIstTodayIso(parsed))
 }
 
 function toPaymentQueryRows(rawRows: ReadonlyArray<Record<string, unknown>>): PaymentQueryRow[] {
@@ -119,8 +139,15 @@ function buildPaymentReceipt(params: {
     const planObj = firstOrNull(subObj?.membership_plans)
 
     const seqNumber = totalCount - index
-    const datePart = typeof payment.created_at === 'string' ? payment.created_at.slice(0, 10) : ''
-    const ym = /^\d{4}-\d{2}-\d{2}$/.test(datePart) ? datePart.slice(0, 7).replace('-', '') : ''
+    const normalizedCreatedIso =
+        typeof payment.created_at === 'string'
+            ? (normalizeIsoDateForReceipt(payment.created_at) ??
+              (() => {
+                  const d = new Date(payment.created_at)
+                  return Number.isNaN(d.getTime()) ? '' : getIstTodayIso(d)
+              })())
+            : ''
+    const ym = normalizedCreatedIso ? normalizedCreatedIso.slice(0, 7).replace('-', '') : ''
     const receiptNumber = `${prefix}${ym ? `${ym}-` : ''}${String(seqNumber).padStart(3, '0')}`
 
     const paidNum = Number(payment.amount_paid || 0)
@@ -159,7 +186,62 @@ function buildPaymentReceipt(params: {
     }
 }
 
-export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[]; error: string | null }> {
+export async function getPaymentPnlRows(
+    limit = 2000
+): Promise<{ data: PaymentPnlRow[]; error: string | null }> {
+    const auth = await getAuthGymContext()
+    if (auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout') {
+        return {
+            data: [],
+            error: 'Payment totals could not be loaded right now due to a temporary connection delay. Please reload/retry.',
+        }
+    }
+
+    const { supabase, user, gym, role } = auth
+    if (!user) return { data: [], error: 'Unauthorized' }
+    if (!gym) return { data: [], error: 'Gym not found' }
+    if (role !== 'owner') {
+        return { data: [], error: 'Unauthorized: Only gym owners can access revenue totals' }
+    }
+
+    const safeLimit = Math.max(1, Math.min(limit, 5000))
+    const emptyFallback: Array<Record<string, unknown>> = []
+
+    const res = await measureAsync('payments.pnlRows', () =>
+        safeQueryWithFallback({
+            scope: 'payments',
+            stage: 'getPaymentPnlRows',
+            timeoutMs: 4000,
+            fallback: emptyFallback,
+            userMessage: 'Revenue totals could not be loaded right now due to a temporary connection delay.',
+            userGuidance: 'Reload/retry /dashboard/expenses; connection stalled transiently.',
+            run: () =>
+                supabase
+                    .from('payments')
+                    .select('amount_paid, payment_method, created_at')
+                    .eq('gym_id', gym.id)
+                    .order('created_at', { ascending: false })
+                    .range(0, safeLimit - 1),
+        })
+    )
+
+    if (res.error) return { data: [], error: res.error }
+
+    const rows: PaymentPnlRow[] = (res.data ?? []).map((row) => ({
+        amount_paid:
+            typeof row.amount_paid === 'number' || typeof row.amount_paid === 'string'
+                ? row.amount_paid
+                : null,
+        payment_method: typeof row.payment_method === 'string' ? row.payment_method : null,
+        created_at: typeof row.created_at === 'string' ? row.created_at : '',
+    }))
+
+    return { data: rows, error: null }
+}
+
+export async function getPaymentLogs(
+    limit = 1000
+): Promise<{ data: PaymentLogItem[]; error: string | null }> {
     const auth = await getAuthGymContext()
     if (auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout') {
         return {
@@ -176,6 +258,7 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[]; error:
         return { data: [], error: 'Unauthorized: Only gym owners can access payment logs' }
     }
 
+    const safeLimit = Math.max(1, Math.min(limit, 2000))
     const isGymOnboarded = Boolean(gym.is_onboarded)
     const emptyPaymentsFallback: Array<Record<string, unknown>> = []
 
@@ -221,7 +304,8 @@ export async function getPaymentLogs(): Promise<{ data: PaymentLogItem[]; error:
                             )
                         `)
                         .eq('gym_id', gym.id)
-                        .order('created_at', { ascending: false }),
+                        .order('created_at', { ascending: false })
+                        .range(0, safeLimit - 1),
             }),
             isGymOnboarded
                 ? safeQueryWithFallback({

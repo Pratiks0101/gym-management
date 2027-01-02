@@ -1,8 +1,8 @@
 'use client'
 
 import { useCallback, useEffect, useState } from 'react'
-import { getMembershipPlans } from '@/app/actions/plans'
-import { getOffers, type GymOffer } from '@/app/actions/offers'
+import { getRenewalCatalog } from '@/app/actions/renewal-catalog'
+import type { GymOffer } from '@/app/actions/offers'
 import { getPlanBucket } from '@/lib/plans'
 
 export type RenewalPlan = {
@@ -77,7 +77,7 @@ async function fetchCatalogOnce(todayIso: string, force = false) {
 
     const runFetch = async () => {
         try {
-            const [plansRes, offersRes] = await Promise.all([getMembershipPlans(), getOffers()])
+            const { plansRes, offersRes } = await getRenewalCatalog()
 
             const offersOk = Boolean(offersRes?.success)
             const plansOk = Boolean(plansRes && plansRes.success !== false && Array.isArray(plansRes.data))

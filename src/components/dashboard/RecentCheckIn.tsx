@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
-import { format } from 'date-fns'
+import { getIstTodayIso } from '@/lib/dates'
 import { CheckCircle2, UserCheck, Clock } from 'lucide-react'
 import { formatCheckinMethodLabel } from '@/lib/attendance-mode'
 
@@ -29,7 +29,12 @@ function formatCheckInClock(value: string | null | undefined): string {
     if (!value) return '--:--'
     const parsed = new Date(value)
     if (Number.isNaN(parsed.getTime())) return '--:--'
-    return format(parsed, 'hh:mm a')
+    return new Intl.DateTimeFormat('en-IN', {
+        timeZone: 'Asia/Kolkata',
+        hour: '2-digit',
+        minute: '2-digit',
+        hour12: true,
+    }).format(parsed)
 }
 
 export function RecentCheckIn({ gymId, initialLogs = emptyLogs }: RecentCheckInProps) {
@@ -46,14 +51,13 @@ export function RecentCheckIn({ gymId, initialLogs = emptyLogs }: RecentCheckInP
         if (!gymId) return
 
         const supabase = createClient()
-        const startOfDay = new Date()
-        startOfDay.setHours(0, 0, 0, 0)
+        const istStartOfDay = `${getIstTodayIso()}T00:00:00.000+05:30`
 
         const { data, error } = await supabase
             .from('attendance')
             .select('id, check_in_time, checkin_method, checkin_distance_meters, checkin_accuracy_meters, members(full_name, phone)')
             .eq('gym_id', gymId)
-            .gte('check_in_time', startOfDay.toISOString())
+            .gte('check_in_time', istStartOfDay)
             .order('check_in_time', { ascending: false })
             .limit(10)
 
@@ -67,7 +71,6 @@ export function RecentCheckIn({ gymId, initialLogs = emptyLogs }: RecentCheckInP
 
         const supabase = createClient()
 
-        // Realtime Listener for instant updates when someone checks in
         const channel = supabase
             .channel(`recent-attendance-${gymId}`)
             .on(
@@ -85,7 +88,6 @@ export function RecentCheckIn({ gymId, initialLogs = emptyLogs }: RecentCheckInP
             )
             .subscribe()
 
-        // Fallback Polling every 5 seconds
         const interval = setInterval(() => {
             fetchLogs()
         }, 5000)

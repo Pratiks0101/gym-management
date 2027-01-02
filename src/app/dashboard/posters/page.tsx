@@ -5,6 +5,7 @@ import { PosterStudioClient, type ActiveOfferOption } from '@/components/posters
 import { getIstTodayIso } from '@/lib/dates'
 
 type GymRecord = {
+    id?: string
     name?: string | null
     phone?: string | null
     logo_url?: string | null
@@ -65,90 +66,81 @@ function getActiveOffers(offers: GymOffer[]): ActiveOfferOption[] {
         }))
 }
 
+function applyGymMetadata(
+    gym: GymRecord,
+    current: { gymName: string; phone: string; timings: string; instagram: string; logoUrl: string | null }
+) {
+    return {
+        gymName: gym.name || current.gymName,
+        phone: gym.phone || current.phone,
+        timings: gym.timings || gym.opening_hours || current.timings,
+        instagram: gym.instagram || gym.instagram_handle || current.instagram,
+        logoUrl: toSafeHttpUrl(gym.logo_url) ?? current.logoUrl,
+    }
+}
+
 export default async function PostersPage() {
-    let gymName = 'GymChakra Fitness'
-    let phone = ''
-    let timings = 'Morning 6 AM - 11 AM | Evening 4 PM - 10 PM'
-    let instagram = ''
-    let logoUrl: string | null = null
+    let meta = {
+        gymName: 'GymChakra Fitness',
+        phone: '',
+        timings: 'Morning 6 AM - 11 AM | Evening 4 PM - 10 PM',
+        instagram: '',
+        logoUrl: null as string | null,
+    }
 
     const auth = await getAuthGymContext()
+    const isAuthStalled = auth.authStatus === 'auth_timeout' || auth.authStatus === 'context_timeout'
+
+    let gymId: string | null = auth.gym?.id ?? null
+    let queryClient = auth.supabase
 
     if (auth.gym) {
-        const gym = auth.gym as GymRecord
-        if (gym.name) gymName = gym.name
-        if (gym.phone) phone = gym.phone
-        if (gym.timings || gym.opening_hours) {
-            timings = gym.timings || gym.opening_hours || timings
-        }
-        if (gym.instagram || gym.instagram_handle) {
-            instagram = gym.instagram || gym.instagram_handle || ''
-        }
-        logoUrl = toSafeHttpUrl(gym.logo_url)
-
-        const { data: receipt } = await auth.supabase
-            .from('receipt_settings')
-            .select('gym_name, phone, logo_url, show_logo')
-            .eq('gym_id', auth.gym.id)
-            .maybeSingle<ReceiptSettingsRow>()
-
-        if (receipt) {
-            if (receipt.gym_name) gymName = receipt.gym_name
-            if (receipt.phone) phone = receipt.phone
-            const receiptLogo = toSafeHttpUrl(receipt.logo_url)
-            if (receipt.show_logo !== false && receiptLogo) {
-                logoUrl = logoUrl ?? receiptLogo
-            }
-        }
-    } else {
+        meta = applyGymMetadata(auth.gym as GymRecord, meta)
+    } else if (!isAuthStalled && auth.user) {
         const supabase = await createClient()
-        const {
-            data: { user },
-        } = await supabase.auth.getUser()
+        queryClient = supabase
 
-        if (user) {
-            const { data: profile } = await supabase
-                .from('profiles')
-                .select('gym_id')
-                .eq('id', user.id)
-                .maybeSingle()
+        const { data: profile } = await supabase
+            .from('profiles')
+            .select('gym_id')
+            .eq('id', auth.user.id)
+            .maybeSingle()
 
-            if (profile?.gym_id) {
-                const { data: gym } = await supabase
-                    .from('gyms')
-                    .select('*')
-                    .eq('id', profile.gym_id)
-                    .maybeSingle<GymRecord>()
+        if (profile?.gym_id) {
+            gymId = profile.gym_id
+            const { data: gym } = await supabase
+                .from('gyms')
+                .select('id, name, phone, logo_url, timings, opening_hours, instagram, instagram_handle')
+                .eq('id', profile.gym_id)
+                .maybeSingle<GymRecord>()
 
-                if (gym?.name) gymName = gym.name
-                if (gym?.phone) phone = gym.phone
-                if (gym?.timings || gym?.opening_hours) {
-                    timings = gym.timings || gym.opening_hours || timings
-                }
-                if (gym?.instagram || gym?.instagram_handle) {
-                    instagram = gym.instagram || gym.instagram_handle || ''
-                }
-                logoUrl = toSafeHttpUrl(gym?.logo_url)
-
-                const { data: receipt } = await supabase
-                    .from('receipt_settings')
-                    .select('gym_name, phone, logo_url, show_logo')
-                    .eq('gym_id', profile.gym_id)
-                    .maybeSingle<ReceiptSettingsRow>()
-
-                if (receipt) {
-                    if (receipt.gym_name) gymName = receipt.gym_name
-                    if (receipt.phone) phone = receipt.phone
-                    const receiptLogo = toSafeHttpUrl(receipt.logo_url)
-                    if (receipt.show_logo !== false && receiptLogo) {
-                        logoUrl = logoUrl ?? receiptLogo
-                    }
-                }
+            if (gym) {
+                meta = applyGymMetadata(gym, meta)
             }
         }
     }
 
-    const offersRes = await getOffers()
+    const [receiptRes, offersRes] = await Promise.all([
+        gymId
+            ? queryClient
+                  .from('receipt_settings')
+                  .select('gym_name, phone, logo_url, show_logo')
+                  .eq('gym_id', gymId)
+                  .maybeSingle<ReceiptSettingsRow>()
+            : Promise.resolve({ data: null as ReceiptSettingsRow | null }),
+        getOffers(),
+    ])
+
+    const receipt = receiptRes?.data ?? null
+    if (receipt) {
+        if (receipt.gym_name) meta.gymName = receipt.gym_name
+        if (receipt.phone) meta.phone = receipt.phone
+        const receiptLogo = toSafeHttpUrl(receipt.logo_url)
+        if (receipt.show_logo !== false && receiptLogo) {
+            meta.logoUrl = meta.logoUrl ?? receiptLogo
+        }
+    }
+
     const activeOffers = offersRes.success ? getActiveOffers(offersRes.data) : []
 
     const activeOfferLine = activeOffers[0]?.label ?? ''
@@ -158,7 +150,7 @@ export default async function PostersPage() {
             ? 'LIMITED OFFER'
             : ''
 
-    const studioKey = `${gymName}|${phone}|${timings}|${instagram}|${logoUrl ?? ''}|${activeOffers.map((o) => o.id).join(',')}`
+    const studioKey = `${meta.gymName}|${meta.phone}|${meta.timings}|${meta.instagram}|${meta.logoUrl ?? ''}|${activeOffers.map((o) => o.id).join(',')}`
 
     return (
         <div className="space-y-6 p-6">
@@ -171,11 +163,11 @@ export default async function PostersPage() {
             <PosterStudioClient
                 key={studioKey}
                 defaults={{
-                    gymName,
-                    phone,
-                    timings,
-                    instagram,
-                    logoUrl,
+                    gymName: meta.gymName,
+                    phone: meta.phone,
+                    timings: meta.timings,
+                    instagram: meta.instagram,
+                    logoUrl: meta.logoUrl,
                     activeOfferLine,
                     activeOfferBadge,
                     activeOffers,

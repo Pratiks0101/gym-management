@@ -71,6 +71,7 @@ export default function MembersTableList({
         plans: catalogPlans,
         offers: catalogOffers,
         isLoading: isCatalogLoading,
+        needsForceRefresh,
         ensureCatalogLoaded,
     } = useRenewalCatalog(todayIso)
 
@@ -383,7 +384,7 @@ export default function MembersTableList({
                                                     }}
                                                     plans={modalPlans}
                                                     offers={effectiveOffers}
-                                                    onBeforeRenew={ensureCatalogLoaded}
+                                                    onBeforeRenew={needsForceRefresh ? ensureCatalogLoaded : undefined}
                                                     isCatalogLoading={isCatalogLoading}
                                                 />
 

@@ -45,6 +45,22 @@ async function withTimeout<T>(promise: PromiseLike<T>, ms: number, label: string
     }
 }
 
+function normalizeEmbeddedGym(raw: unknown): GymContextData | null {
+    const candidate = Array.isArray(raw) ? raw[0] : raw;
+    if (!candidate || typeof candidate !== 'object') return null;
+    const row = candidate as Partial<GymContextData>;
+    if (typeof row.id !== 'string' || typeof row.name !== 'string') return null;
+    return {
+        id: row.id,
+        name: row.name,
+        phone: row.phone ?? null,
+        logo_url: row.logo_url ?? null,
+        banner_url: row.banner_url ?? null,
+        is_onboarded: row.is_onboarded ?? null,
+        attendance_mode: row.attendance_mode ?? null,
+    };
+}
+
 export const getAuthGymContext = cache(async () => {
     return measureAsync('getAuthGymContext', async () => {
         const supabase = await measureAsync('auth-context.createClient', () => createClient());
@@ -96,7 +112,7 @@ export const getAuthGymContext = cache(async () => {
                     Promise.all([
                         supabase
                             .from('staff')
-                            .select('id, gym_id, role, full_name')
+                            .select('id, gym_id, role, full_name, gyms(id, name, phone, logo_url, banner_url, is_onboarded, attendance_mode)')
                             .eq('user_id', sub)
                             .eq('is_active', true)
                             .limit(1)
@@ -173,8 +189,10 @@ export const getAuthGymContext = cache(async () => {
             staffMember.gym_id
         ) {
             let trainerGymTimedOut = false;
+            const embeddedGym = normalizeEmbeddedGym((staffMember as { gyms?: unknown }).gyms);
             const trainerGym =
-                !ownedGymError && ownedGym?.id === staffMember.gym_id
+                embeddedGym ??
+                (!ownedGymError && ownedGym?.id === staffMember.gym_id
                     ? ownedGym
                     : await measureAsync('auth-context.trainerGym', async () => {
                             try {
@@ -194,7 +212,7 @@ export const getAuthGymContext = cache(async () => {
                                 console.warn('[auth-context.trainerGym timeout/error]:', err);
                                 return null;
                             }
-                        });
+                        }));
 
             if (trainerGym) {
                 return {

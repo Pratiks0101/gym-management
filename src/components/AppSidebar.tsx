@@ -15,6 +15,7 @@ import {
     UserCog,
     Settings,
     Presentation,
+    Wallet,
 } from "lucide-react"
 
 import {
@@ -49,13 +50,14 @@ type AppSidebarProps = {
 const ALL_NAV_ITEMS = [
         { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard, ownerOnly: false },
         { label: "Members", href: "/dashboard/members", icon: Users, ownerOnly: false },
-        { label: "Payments", href: "/dashboard/payments", icon: IndianRupee, ownerOnly: true },
         { label: "Plans", href: "/dashboard/plans", icon: CreditCard, ownerOnly: true },
+        { label: "Payments", href: "/dashboard/payments", icon: IndianRupee, ownerOnly: true },
+        { label: "Expenses", href: "/dashboard/expenses", icon: Wallet, ownerOnly: true },
         { label: "Attendance", href: "/dashboard/attendance", icon: QrCode, ownerOnly: false },
         { label: "Staff", href: "/dashboard/staff", icon: UserCog, ownerOnly: true },
         { label: "Receipt Settings", href: "/dashboard/receipt-settings", icon: Receipt, ownerOnly: true },
+        { label: "Posters", href: "/dashboard/posters", icon: Presentation, ownerOnly: true },
         { label: "Settings", href: "/dashboard/settings", icon: Settings, ownerOnly: true },
-        { label: "posters", href: "/dashboard/posters", icon: Presentation, ownerOnly: true },
     ]
 
 export function AppSidebar({ gymName, userEmail, logoUrl, onPreviewImage, role, staffName }: AppSidebarProps) {

@@ -2,6 +2,29 @@ import { requireDashboardAuth } from '@/lib/supabase/require-dashboard-auth'
 import { createAdminClient } from '@/lib/supabase/admin'
 import { StaffManagerClient, type StaffMemberRow } from '@/components/StaffManagerClient'
 
+async function mapWithConcurrency<T, R>(
+    items: T[],
+    concurrency: number,
+    worker: (item: T) => Promise<R>
+): Promise<R[]> {
+    const results: R[] = new Array(items.length)
+    let nextIndex = 0
+
+    async function runWorker() {
+        while (nextIndex < items.length) {
+            const current = nextIndex++
+            results[current] = await worker(items[current])
+        }
+    }
+
+    const workers = Array.from(
+        { length: Math.min(concurrency, items.length) },
+        () => runWorker()
+    )
+    await Promise.all(workers)
+    return results
+}
+
 export default async function StaffPage() {
     const auth = await requireDashboardAuth({
         metricLabel: 'dashboard.staff.page.auth',
@@ -31,24 +54,28 @@ export default async function StaffPage() {
     }
 
     const rawRows = data || []
-    const neededUserIds = new Set(
-        rawRows
-            .map((row) => (row.user_id ? String(row.user_id) : null))
-            .filter((id): id is string => Boolean(id))
+    const neededUserIds = Array.from(
+        new Set(
+            rawRows
+                .map((row) => (row.user_id ? String(row.user_id) : null))
+                .filter((id): id is string => Boolean(id))
+        )
     )
 
     const emailByUserId = new Map<string, string | null>()
-    if (neededUserIds.size > 0) {
-        const { data: usersPage, error: usersError } = await adminClient.auth.admin.listUsers({
-            page: 1,
-            perPage: 1000,
-        })
-        if (!usersError && usersPage?.users) {
-            for (const authUser of usersPage.users) {
-                if (neededUserIds.has(authUser.id)) {
-                    emailByUserId.set(authUser.id, authUser.email ?? null)
-                }
+    if (neededUserIds.length > 0) {
+        const entries = await mapWithConcurrency(neededUserIds, 5, async (userId) => {
+            try {
+                const { data: userRes, error: userErr } = await adminClient.auth.admin.getUserById(userId)
+                if (userErr || !userRes?.user) return [userId, null] as const
+                return [userId, userRes.user.email ?? null] as const
+            } catch {
+                return [userId, null] as const
             }
+        })
+
+        for (const [userId, email] of entries) {
+            emailByUserId.set(userId, email)
         }
     }
 
