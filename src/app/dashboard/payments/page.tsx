@@ -24,6 +24,8 @@ export default async function PaymentsPage() {
         members: Array.isArray(p.members) ? (p.members[0] ?? null) : p.members,
     }))
 
+    const gymName = auth.ctx.gym.name?.trim() || 'GymChakra'
+
     return (
         <div className="p-4 sm:p-6 space-y-6 max-w-7xl mx-auto">
             <div>
@@ -35,7 +37,7 @@ export default async function PaymentsPage() {
                 </p>
             </div>
 
-            <PaymentSort initialPayments={normalizedPayments} />
+            <PaymentSort gymName={gymName} initialPayments={normalizedPayments} />
         </div>
     )
 }

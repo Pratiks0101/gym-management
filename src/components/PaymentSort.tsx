@@ -24,37 +24,38 @@ import {
 } from "lucide-react"
 import { PostPaymentDialog, type PostPaymentReceiptData } from "@/components/shared/PostPaymentDialog"
 import type { PaymentLogItem } from "@/app/actions/payments"
-
-type TimeRange = 'today' | 'week' | 'month' | 'all'
+import { isPaymentInDateRange, isValidCustomDateRange, type PaymentTimeRange } from "@/lib/payment-date-filter"
+import { formatIsoToDDMMYYYY, getIstTodayIso } from "@/lib/dates"
+import { toCsv } from "@/lib/csv"
+import { toast } from "sonner"
 
 type PaymentSortProps = {
     initialPayments: PaymentLogItem[]
+    gymName?: string
 }
 
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+const paymentDateFormatter = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+    hourCycle: 'h12',
+})
 
-// Deterministic Date Formatter
 function formatDate(dateString: string) {
     if (!dateString) return ''
     const date = new Date(dateString)
     if(Number.isNaN(date.getTime())) return ''
-    
-    const day = date.getDate()
-    const month = MONTHS[date.getMonth()]
-    const year = date.getFullYear()
-    
-    let hours = date.getHours()
-    const minutes = date.getMinutes().toString().padStart(2, '0')
-    const ampm = hours >= 12 ? 'PM' : 'AM'
-    
-    hours = hours % 12
-    hours = hours ? hours : 12
-    
-    return `${day} ${month} ${year} at ${hours}:${minutes} ${ampm}`
+    const parts = Object.fromEntries(paymentDateFormatter.formatToParts(date).map(({ type, value }) => [type, value]))
+    return `${parts.day} ${parts.month} ${parts.year} at ${parts.hour}:${parts.minute} ${parts.dayPeriod.toUpperCase()}`
 }
 
-export default function PaymentSort({ initialPayments }: PaymentSortProps) {
-    const [timeRange, setTimeRange] = useState<TimeRange>('all')
+export default function PaymentSort({ initialPayments, gymName }: PaymentSortProps) {
+    const [timeRange, setTimeRange] = useState<PaymentTimeRange>('all')
+    const [fromDate, setFromDate] = useState(() => getIstTodayIso())
+    const [toDate, setToDate] = useState(() => getIstTodayIso())
     const [selectedReceipt, setSelectedReceipt] = useState<PostPaymentReceiptData | null>(null)
     const [receiptOpen, setReceiptOpen] = useState(false)
 
@@ -64,36 +65,15 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
         setReceiptOpen(true)
     }
 
-    const filteredPayments = initialPayments.filter((p) => {
-        if (timeRange === 'all') return true
-
-        const paymentDate = new Date(p.created_at)
-        if (Number.isNaN(paymentDate.getTime())) return false
-
-        const now = new Date()
-
-        if (timeRange === 'today') {
-            return paymentDate.toDateString() === now.toDateString()
-        }
-
-        if (timeRange === 'week') {
-            const startOfWeek = new Date(now)
-            const day = now.getDay()
-            const diff = now.getDate() - day + (day === 0 ? -6 : 1)
-            startOfWeek.setDate(diff)
-            startOfWeek.setHours(0, 0, 0, 0)
-            return paymentDate >= startOfWeek
-        }
-
-        if (timeRange === 'month') {
-            return (
-                paymentDate.getMonth() === now.getMonth() &&
-                paymentDate.getFullYear() === now.getFullYear()
-            )
-        }
-
-        return true
-    })
+    const todayIst = getIstTodayIso()
+    const rangeError = timeRange !== 'custom' || isValidCustomDateRange(fromDate, toDate)
+        ? ''
+        : fromDate && toDate && fromDate > toDate
+            ? 'From date must be on or before to date.'
+            : 'Select valid from and to dates.'
+    const filteredPayments = initialPayments.filter((p) =>
+        isPaymentInDateRange(p.created_at, timeRange, todayIst, { fromDate, toDate })
+    )
 
     const totalRevenue = filteredPayments.reduce((acc, p) => acc + Number(p.amount_paid || 0), 0)
     const upiRevenue = filteredPayments
@@ -183,23 +163,85 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
         )
     }
 
-    const rangeLabels: Record<TimeRange, string> = {
+    const rangeLabels: Record<PaymentTimeRange, string> = {
         today: "Today",
         week: "This Week",
         month: "This Month",
-        all: "All Time"
+        all: "All Time",
+        custom: "Custom"
+    }
+
+    const activeRangeLabel = timeRange === 'custom'
+        ? `Custom: ${formatIsoToDDMMYYYY(fromDate)} - ${formatIsoToDDMMYYYY(toDate)} (IST)`
+        : `${rangeLabels[timeRange]} (IST)`
+    const exportRows = () => filteredPayments.map((p) => [
+        formatDate(p.created_at),
+        p.members?.full_name || 'N/A',
+        p.members?.phone || '',
+        p.payment_type?.replaceAll('_', ' ') || '',
+        p.payment_method || '',
+        p.collected_by_staff_id ? (p.staff?.full_name || 'Trainer') : 'Owner',
+        Number(p.amount_paid || 0),
+    ] as const)
+    const exportHeaders = ['Date & Time (IST)', 'Member', 'Phone', 'Type', 'Method', 'Collected By', 'Amount (INR)']
+
+    const handleCsvExport = () => {
+        try {
+            const csv = toCsv([exportHeaders, ...exportRows()])
+            const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
+            const link = document.createElement('a')
+            link.href = url
+            link.download = `gymchakra-payments-${todayIst}.csv`
+            link.click()
+            setTimeout(() => URL.revokeObjectURL(url), 1000)
+        } catch (error) {
+            console.error('[payments CSV export]:', error)
+            toast.error('Could not export payments as CSV. Please try again.')
+        }
+    }
+
+    const handlePdfExport = async () => {
+        try {
+            const [{ jsPDF }, { default: autoTable }] = await Promise.all([
+                import('jspdf'),
+                import('jspdf-autotable'),
+            ])
+            const doc = new jsPDF({ orientation: 'landscape' })
+            const amount = (value: number) => `INR ${value.toLocaleString('en-IN')}`
+            const resolvedGymName = gymName?.trim() || 'GymChakra'
+            doc.setFontSize(18)
+            doc.text('Payment Log', 14, 18)
+            doc.setFontSize(11)
+            doc.text(`Gym: ${resolvedGymName}`, 14, 27)
+            doc.setFontSize(10)
+            doc.text(`Range: ${activeRangeLabel}  |  Payments: ${filteredPayments.length}`, 14, 35)
+            doc.text(`Total: ${amount(totalRevenue)}  |  UPI: ${amount(upiRevenue)}`, 14, 42)
+            doc.text(`Cash: ${amount(cashRevenue)}  |  Card: ${amount(cardRevenue)}`, 14, 48)
+            autoTable(doc, {
+                startY: 54,
+                head: [exportHeaders],
+                body: exportRows().map((row) => [...row.slice(0, -1), amount(row[6])]),
+                styles: { fontSize: 8, overflow: 'linebreak' },
+                headStyles: { fillColor: [30, 41, 59] },
+            })
+            doc.save(`gymchakra-payments-${todayIst}.pdf`)
+        } catch (error) {
+            console.error('[payments PDF export]:', error)
+            toast.error('Could not export payments as PDF. Please try again.')
+        }
     }
 
     return (
         <div className="space-y-5">
             {/* Filter Pills */}
-            <div className="flex justify-start sm:justify-end">
-                <div className="inline-flex items-center bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700 w-full sm:w-auto justify-between sm:justify-start">
-                    {(['today', 'week', 'month', 'all'] as TimeRange[]).map((range) => (
+            <div className="flex flex-col items-stretch sm:items-end gap-3">
+                <div className="flex flex-wrap items-center bg-slate-100 dark:bg-slate-800/80 p-1 rounded-xl border border-slate-200 dark:border-slate-700 w-full sm:w-auto">
+                    {(['today', 'week', 'month', 'all', 'custom'] as PaymentTimeRange[]).map((range) => (
                         <button
                             key={range}
                             type="button"
                             onClick={() => setTimeRange(range)}
+                            aria-pressed={timeRange === range}
                             className={`flex-1 sm:flex-initial px-3 py-1.5 text-xs font-medium rounded-lg transition-all text-center cursor-pointer ${
                                 timeRange === range
                                     ? "bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-sm font-semibold border border-slate-200/50 dark:border-slate-700"
@@ -209,6 +251,25 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                             {rangeLabels[range]}
                         </button>
                     ))}
+                </div>
+                {timeRange === 'custom' && (
+                    <div className="w-full sm:w-auto">
+                        <div className="flex flex-wrap gap-3">
+                            <label className="flex flex-col gap-1 text-xs font-medium text-slate-600 dark:text-slate-400 flex-1">
+                                From (IST)
+                                <input type="date" value={fromDate} onChange={(event) => setFromDate(event.target.value)} aria-invalid={!!rangeError} aria-describedby={rangeError ? 'payment-range-error' : undefined} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm" />
+                            </label>
+                            <label className="flex flex-col gap-1 text-xs font-medium text-slate-600 dark:text-slate-400 flex-1">
+                                To (IST)
+                                <input type="date" value={toDate} onChange={(event) => setToDate(event.target.value)} aria-invalid={!!rangeError} aria-describedby={rangeError ? 'payment-range-error' : undefined} className="w-full rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 px-3 py-2 text-sm" />
+                            </label>
+                        </div>
+                        {rangeError && <p id="payment-range-error" role="alert" className="mt-1 text-sm text-red-600 dark:text-red-400">{rangeError}</p>}
+                    </div>
+                )}
+                <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={handleCsvExport} disabled={filteredPayments.length === 0} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm font-medium disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed">Export CSV</button>
+                    <button type="button" onClick={handlePdfExport} disabled={filteredPayments.length === 0} className="rounded-lg border border-slate-300 dark:border-slate-700 px-3 py-2 text-sm font-medium disabled:opacity-50 cursor-pointer disabled:cursor-not-allowed">Export PDF</button>
                 </div>
             </div>
 
@@ -279,7 +340,7 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
             <div className="block sm:hidden space-y-3 min-h-80 transition-all duration-200">
                 {filteredPayments.length === 0 ? (
                     <div className="bg-white dark:bg-slate-900 p-6 text-center text-slate-500 dark:text-slate-400 rounded-xl border border-slate-200 dark:border-slate-800 text-sm flex items-center justify-center min-h-40">
-                        No payment logs found for {rangeLabels[timeRange].toLowerCase()}.
+                        {rangeError || `No payment logs found for ${rangeLabels[timeRange].toLowerCase()}.`}
                     </div>
                 ) : (
                     filteredPayments.map((p) => (
@@ -317,7 +378,7 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                                 </div>
 
                                 <div className="text-[11px] text-slate-500 dark:text-slate-400 font-medium">
-                                    {formatDate(p.created_at)}
+                                    {formatDate(p.created_at)} IST
                                 </div>
                             </div>
                         </div>
@@ -330,7 +391,7 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                 <Table className="w-full table-fixed">
                     <TableHeader className="sticky top-0 bg-slate-100 dark:bg-slate-800 z-10">
                         <TableRow className="border-b border-slate-200 dark:border-slate-700 hover:bg-transparent">
-                            <TableHead className="w-[20%] font-semibold text-slate-700 dark:text-slate-300">Date & Time</TableHead>
+                            <TableHead className="w-[20%] font-semibold text-slate-700 dark:text-slate-300">Date & Time (IST)</TableHead>
                             <TableHead className="w-[21%] font-semibold text-slate-700 dark:text-slate-300">Member</TableHead>
                             <TableHead className="w-[15%] font-semibold text-slate-700 dark:text-slate-300">Type</TableHead>
                             <TableHead className="w-[11%] font-semibold text-slate-700 dark:text-slate-300">Method</TableHead>
@@ -343,7 +404,7 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                         {filteredPayments.length === 0 ? (
                             <TableRow>
                                 <TableCell colSpan={7} className="text-center py-10 text-slate-500 dark:text-slate-400">
-                                    No payment logs found for {rangeLabels[timeRange].toLowerCase()}.
+                                    {rangeError || `No payment logs found for ${rangeLabels[timeRange].toLowerCase()}.`}
                                 </TableCell>
                             </TableRow>
                         ) : (
@@ -369,18 +430,18 @@ export default function PaymentSort({ initialPayments }: PaymentSortProps) {
                                     <TableCell>
                                         {getCollectorBadge(p)}
                                     </TableCell>
-                                    <TableCell className="text-right">
+                                    <TableCell className="text-center">
                                         <span className="inline-flex items-center justify-end gap-0.5 font-bold text-emerald-600 dark:text-emerald-400 text-sm sm:text-base">
                                             <ArrowUpRight className="w-4 h-4 text-emerald-500 dark:text-emerald-400" />
                                             +₹{Number(p.amount_paid).toLocaleString('en-IN')}
                                         </span>
                                     </TableCell>
-                                    <TableCell className="text-right">
+                                    <TableCell className="text-center">
                                         {p.receipt ? (
                                             <button
                                                 type="button"
                                                 onClick={() => handleOpenReceipt(p.receipt)}
-                                                title="View /Re-Share Receipt"
+                                                title="View / Re-Share Receipt"
                                                 className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold bg-slate-100 hover:bg-slate-200 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-800 dark:text-slate-200 border border-slate-200 dark:border-slate-700 transition-colors cursor-pointer" 
                                             >
                                                 <ReceiptText className='w-3.5 h-3.5' />
